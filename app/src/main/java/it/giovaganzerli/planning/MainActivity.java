@@ -116,9 +116,20 @@ public class MainActivity extends Activity {
     private TextView calendarSyncIndicator;
     private ScrollView planningScroll;
     private Spinner teamIntervalSelector, teamGroupingSelector;
+    private final TeamPeopleFilter teamPeopleFilter = new TeamPeopleFilter();
+    private boolean teamRosterReady;
     private boolean syncingTeamControls;
     private boolean weekReady, calendarSyncing, planningReadable;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private ExecutorService effiplanReadExecutor;
+    private final LoadingTracker loading = new LoadingTracker();
+    private final Handler loadingHandler = new Handler(Looper.getMainLooper());
+    private long webLoadingTicket;
+    private final Runnable loadingTick = () -> updateLoading();
+    private ExecutorService globalPlanningExecutor;
+    private final Set<HttpURLConnection> globalPlanningConnections = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private GlobalPlanningBatch<JSONObject> globalPlanningBatch;
+    private final Set<LocalDate> unavailableGlobalDays = new HashSet<>();
     private final ArrayList<Shift> shifts = new ArrayList<>();
     private final Map<String, String> collaborators = new HashMap<>();
     private final DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN);
@@ -137,7 +148,7 @@ public class MainActivity extends Activity {
     private String collaboratorName = "";
     private LocalDate searchDay = LocalDate.now();
     private final Set<String> searchSelectedShifts = new HashSet<>();
-    private int requestGeneration;
+    private volatile int requestGeneration;
     private boolean destroyed;
     private AppUpdater updater;
     private WorkdayController workday;
@@ -152,6 +163,7 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); setContentView(R.layout.activity_main);
+        configureLoadingOverlay();
         Window window = getWindow(); window.setStatusBarColor(Color.rgb(23, 37, 84));
         header = findViewById(R.id.header); bottomNavigation = findViewById(R.id.bottomNavigation);
         portal = findViewById(R.id.portal); planningContainer = findViewById(R.id.planningContainer); weekList = findViewById(R.id.weekList); planningScroll = findViewById(R.id.planningScroll);
@@ -163,6 +175,7 @@ public class MainActivity extends Activity {
         punchPreview = findViewById(R.id.punchPreview);
         workday = new WorkdayController(this);
         findViewById(R.id.populationSelector).setOnClickListener(v -> chooseEffiplanPopulation());
+        findViewById(R.id.teamPeopleSelector).setOnClickListener(v -> chooseTeamPeople());
         weekButton = findViewById(R.id.openWeek); monthButton = findViewById(R.id.openMonth); teamButton = findViewById(R.id.openTeam); searchButton = findViewById(R.id.openSearch);
         findViewById(R.id.homeIcon).setOnClickListener(v -> openHome());
         findViewById(R.id.title).setOnClickListener(v -> openHome());
@@ -207,6 +220,58 @@ public class MainActivity extends Activity {
         currentWeek = weekStart(LocalDate.now());
         selectTab(Tab.WEEK);
     }
+    private long beginLoading() {
+        long ticket = loading.begin(android.os.SystemClock.elapsedRealtime());
+        updateLoading(); return ticket;
+    }
+    private void finishLoading(long ticket) { loading.finish(ticket); updateLoading(); }
+    private void resetLoading() { loading.reset(); webLoadingTicket = 0; updateLoading(); }
+    private void updateLoading() {
+        loadingHandler.removeCallbacks(loadingTick);
+        if (destroyed) return;
+        View banner = findViewById(R.id.loadingBanner);
+        banner.setVisibility(loading.active() ? View.VISIBLE : View.GONE);
+        if (!loading.active()) return;
+        positionLoadingOverlay();
+        banner.post(this::positionLoadingOverlay);
+        long seconds = loading.elapsedSeconds(android.os.SystemClock.elapsedRealtime());
+        ((TextView) findViewById(R.id.loadingMessage)).setText(
+            (seconds >= 15 ? "Operazione ancora in corso · " : "Caricamento · ") + planningPortal.label + " · " + seconds + " s");
+        loadingHandler.postDelayed(loadingTick, 1000);
+    }
+    private void configureLoadingOverlay() {
+        android.widget.FrameLayout content = findViewById(android.R.id.content);
+        getLayoutInflater().inflate(R.layout.loading_overlay, content, true);
+        for (int id : new int[] { R.id.planningScroll, R.id.portalSetupPage, R.id.portalChoicePage, R.id.portal })
+            findViewById(id).addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> positionLoadingOverlay());
+    }
+    private void positionLoadingOverlay() {
+        if (destroyed || !loading.active()) return;
+        View target = null;
+        for (int id : new int[] { R.id.portalSetupPage, R.id.portalChoicePage, R.id.planningScroll, R.id.portal }) {
+            View candidate = findViewById(id);
+            if (candidate.isShown() && candidate.getWidth() > 0 && candidate.getHeight() > 0) { target = candidate; break; }
+        }
+        View overlay = findViewById(R.id.loadingBanner);
+        if (target == null) { overlay.setVisibility(View.GONE); return; }
+        int[] location = new int[2], origin = new int[2];
+        target.getLocationInWindow(location); ((View) overlay.getParent()).getLocationInWindow(origin);
+        android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) overlay.getLayoutParams();
+        int left = location[0] - origin[0], top = location[1] - origin[1];
+        if (params.width != target.getWidth() || params.height != target.getHeight() || params.leftMargin != left || params.topMargin != top) {
+            params.width = target.getWidth(); params.height = target.getHeight(); params.leftMargin = left; params.topMargin = top;
+            overlay.setLayoutParams(params);
+        }
+        overlay.setVisibility(View.VISIBLE);
+    }
+    private void runLoadingTask(Runnable task) {
+        long ticket = beginLoading();
+        executor.execute(() -> { try { task.run(); } finally { runOnUiThread(() -> finishLoading(ticket)); } });
+    }
+    private void cancelEffiplanReads() {
+        if (effiplanReadExecutor != null) { effiplanReadExecutor.shutdownNow(); effiplanReadExecutor = null; }
+        if (effiplan != null) effiplan.cancelInterruptedReads();
+    }
     @Override protected void onResume() { super.onResume(); if (updater != null) updater.resume(); if (workday != null) workday.resume(); }
     @Override protected void onPause() { if (workday != null) workday.pause(); if (updater != null) updater.pause(); super.onPause(); }
 
@@ -214,8 +279,18 @@ public class MainActivity extends Activity {
         portal.getSettings().setJavaScriptEnabled(true); portal.getSettings().setDomStorageEnabled(true);
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(portal, true);
         portal.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (webLoadingTicket != 0) finishLoading(webLoadingTicket);
+                webLoadingTicket = beginLoading();
+            }
+            @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) {
+                super.onReceivedError(view, request, error);
+                if (request.isForMainFrame() && webLoadingTicket != 0) { finishLoading(webLoadingTicket); webLoadingTicket = 0; }
+            }
             @Override public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                if (webLoadingTicket != 0) { finishLoading(webLoadingTicket); webLoadingTicket = 0; }
                 // The identity provider may land on any path of the authorised portal origin.
                 // Never wait for a specific portal home URL before acquiring the stored session.
                 if (!authenticated && isPortalUrl(url)) checkForSession();
@@ -360,6 +435,9 @@ public class MainActivity extends Activity {
 
     private void clearSession() { clearSession(null); }
     private void clearSession(Runnable after) {
+        cancelEffiplanReads(); resetLoading();
+        cancelGlobalPlanning();
+        unavailableGlobalDays.clear();
         if (destroyed || clearingSession) return;
         if (updater != null) updater.setAccountReady(false);
         clearingSession = true; final int generation = ++authGeneration; authHandler.removeCallbacksAndMessages(null);
@@ -475,11 +553,12 @@ public class MainActivity extends Activity {
         if (configuringAccount) { showSetupPage(); return; }
         if (resolvingMembership) return;
         if (!authenticated || token.isEmpty()) { showLogin(); return; }
+        nextButton.setEnabled(true);
         if (currentTab == Tab.WEEK) workday.refresh();
         weekReady = false; planningReadable = true; calendarSyncIndicator.setVisibility(View.GONE);
         calendarSyncButton.setVisibility(currentTab == Tab.WEEK ? View.VISIBLE : View.GONE); calendarSyncButton.setEnabled(false);
-        requestGeneration++; refreshButton.setEnabled(false); shifts.clear(); collaborators.clear(); weekList.removeAllViews(); status.setVisibility(View.GONE);
-        weekLabel.setText(currentTab == Tab.TEAM ? "Squadra · " + shortRange(currentTeamWeek) : currentTab == Tab.SEARCH ? "Cerca cambio" : currentTab == Tab.SETTINGS ? "Impostazioni" : "Caricamento planning…");
+        requestGeneration++; cancelGlobalPlanning(); cancelEffiplanReads(); resetLoading(); refreshButton.setEnabled(false); shifts.clear(); collaborators.clear(); weekList.removeAllViews(); status.setVisibility(View.GONE);
+        weekLabel.setText(currentTab == Tab.TEAM ? (teamDayMode ? "Squadra · " + currentTeamDay.format(dateFormat).toUpperCase() : teamWeeksLabel(currentTeamWeek)) : currentTab == Tab.SEARCH ? "W" + weekNumber(searchDay) + " · " + shortRange(weekStart(searchDay)) : currentTab == Tab.SETTINGS ? "Impostazioni" : "Caricamento planning…");
         weekSummary.setText("");
         if (collaboratorUuid.isEmpty()) { loadProfile(); return; }
         switch (currentTab) {
@@ -641,7 +720,7 @@ public class MainActivity extends Activity {
         final int membershipRequest = ++membershipGeneration;
         final SetupRules.Draft saved = setupDraft();
         final PlanningPortal selectedPortal = planningPortal;
-        executor.execute(() -> {
+        runLoadingTask(() -> {
             try {
                 SetupRules.Team team; Map<String, String> members; String siteKey = ""; String detected = ""; boolean manual = false;
                 LocalDate start = selectedPortal.weekStart(LocalDate.now());
@@ -695,7 +774,7 @@ public class MainActivity extends Activity {
         final PlanningPortal selectedPortal = planningPortal;
         final String detected = currentMembership == null ? calendarSettings().getString("detected-team-key", profileTeamUuid) : currentMembership.detectedTeamKey;
         resolvingMembership = false;
-        executor.execute(() -> {
+        runLoadingTask(() -> {
             try {
                 List<SetupRules.Team> teams = client != null ? SetupData.effiplanTeams(client.populations())
                     : division.isEmpty() ? new ArrayList<>() : SetupData.eplanningTeams(readEplanning(TEAMS_API + "?personnelDivision=" + java.net.URLEncoder.encode(division, "UTF-8"), bearer));
@@ -716,7 +795,7 @@ public class MainActivity extends Activity {
                             if (destroyed || !authenticated || !configuringAccount || !scope.equals(accountScope) || auth != authGeneration || request != membershipGeneration) return;
                             final int selectedRequest = ++membershipGeneration;
                             checking.run();
-                            executor.execute(() -> {
+                            runLoadingTask(() -> {
                                 try {
                                     LocalDate start = selectedPortal.weekStart(LocalDate.now());
                                     Map<String, String> members = client != null ? client.membershipRoster(team, start)
@@ -753,7 +832,7 @@ public class MainActivity extends Activity {
     private void loadBrowseTeams(java.util.function.Consumer<List<SetupRules.Team>> success) {
         final String scope = accountScope, division = profilePersonnelDivision, bearer = token;
         final int generation = requestGeneration;
-        executor.execute(() -> {
+        runLoadingTask(() -> {
             try {
                 List<SetupRules.Team> teams = division.isEmpty() ? new ArrayList<>() : SetupData.eplanningTeams(readEplanning(TEAMS_API + "?personnelDivision=" + java.net.URLEncoder.encode(division, "UTF-8"), bearer));
                 runOnUiThread(() -> { if (!destroyed && authenticated && scope.equals(accountScope) && generation == requestGeneration && currentTab == Tab.TEAM) success.accept(teams); });
@@ -769,6 +848,8 @@ public class MainActivity extends Activity {
     }
     private boolean validUuid(String uuid) { return uuid.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"); }
     private void showLoadError(String message) {
+        if (globalPlanningBatch != null) cancelGlobalPlanning();
+        cancelEffiplanReads(); resetLoading();
         refreshButton.setEnabled(true); status.setVisibility(View.GONE); weekList.removeAllViews();
         LinearLayout error = new LinearLayout(this); error.setOrientation(LinearLayout.VERTICAL); error.setGravity(Gravity.CENTER);
         error.setPadding(dp(28), dp(40), dp(28), dp(40)); error.setBackgroundResource(R.drawable.bg_error_card);
@@ -818,36 +899,69 @@ public class MainActivity extends Activity {
     }
 
     private void loadTeam() {
+        teamRosterReady = false;
+        teamPeopleFilter.scope(planningPortal.name() + ":" + accountScope + ":" + effiplanPopulation);
+        updateTeamPeopleSelector();
         if (planningPortal == PlanningPortal.EPLANNING) teamDayMode = "STORE".equals(effiplanPopulation);
         teamUuid = "OWN".equals(effiplanPopulation) ? ownTeamKey() : effiplanPopulation;
         if (planningPortal == PlanningPortal.EFFIPLAN) {
-            loadEffiplanTeam(currentTeamWeek, currentTeamWeek.plusWeeks(teamWeekCount).minusDays(1), false, false); return;
+            LocalDate start = teamDayMode ? currentTeamDay : currentTeamWeek;
+            loadEffiplanTeam(start, teamDayMode ? start : start.plusWeeks(teamWeekCount).minusDays(1), false, false); return;
         }
         if (teamUuid.isEmpty()) { showLoadError("Nessuna squadra associata al tuo profilo ePlanning."); return; }
         if (profilePersonnelDivision.isEmpty()) { showLoadError("Negozio non disponibile nel profilo E‑Planning."); return; }
+        LocalDate start = teamDayMode ? currentTeamDay : currentTeamWeek;
+        int count = teamDayMode ? 1 : 7;
         String selectedTeam = teamDayMode ? null : "OWN".equals(effiplanPopulation) ? ownTeamTitle() : effiplanPopulationTitle;
-        loadGlobalTeamDay(teamDayMode ? currentTeamDay : currentTeamWeek, teamDayMode ? 1 : 7, 0, selectedTeam);
+        loadGlobalTeam(start, count, selectedTeam);
     }
-    private void loadGlobalTeamDay(LocalDate start, int count, int index, String selectedTeam) {
-        if (index >= count) {
-            deduplicateShifts(); shifts.sort(Comparator.comparing(s -> s.from)); renderTeam(currentTeamWeek); complete("Planning squadra aggiornato"); return;
+    private void cancelGlobalPlanning() {
+        if (globalPlanningBatch != null) globalPlanningBatch.fail();
+        globalPlanningBatch = null;
+        if (globalPlanningExecutor != null) { globalPlanningExecutor.shutdownNow(); globalPlanningExecutor = null; }
+        for (HttpURLConnection connection : globalPlanningConnections) connection.disconnect();
+        globalPlanningConnections.clear();
+    }
+    private void loadGlobalTeam(LocalDate start, int count, String selectedTeam) {
+        unavailableGlobalDays.clear();
+        final GlobalPlanningBatch<JSONObject> batch = new GlobalPlanningBatch<>(count);
+        globalPlanningBatch = batch;
+        globalPlanningExecutor = Executors.newFixedThreadPool(Math.min(3, count));
+        weekSummary.setText("Caricamento · 0/" + count + " giorni");
+        weekList.addView(empty("Caricamento planning squadra…", "Sto leggendo i turni dal portale E‑Planning."));
+        for (int i = 0; i < count; i++) {
+            final int index = i;
+            LocalDate day = start.plusDays(i);
+            String endpoint = API + "planning/planningGlobalByCollaboratorProfile?filter[personnelDivision]="
+                + android.net.Uri.encode(profilePersonnelDivision) + "&filter[date]=" + day;
+            java.util.function.Consumer<JSONObject> acceptDay = data -> {
+                if (globalPlanningBatch != batch) return;
+                try {
+                    if (!batch.accept(index, data)) return;
+                    weekSummary.setText("Caricamento · " + batch.received() + "/" + count + " giorni");
+                    if (!batch.complete()) return;
+                    for (int n = 0; n < count; n++) {
+                        JSONObject loadedDay = batch.day(n), members = loadedDay.getJSONObject("members");
+                        if (loadedDay.optBoolean("unavailable")) unavailableGlobalDays.add(start.plusDays(n));
+                        Iterator<String> ids = members.keys(); while (ids.hasNext()) { String id = ids.next(); collaborators.put(id, members.getString(id)); }
+                    }
+                    for (int n = 0; n < count; n++) collectShifts(batch.day(n).getJSONArray("shifts"));
+                    deduplicateShifts(); shifts.sort(Comparator.comparing(s -> s.from));
+                    teamRosterReady = true; renderTeam(start); complete("Planning squadra aggiornato");
+                    globalPlanningExecutor.shutdown(); globalPlanningExecutor = null; globalPlanningBatch = null;
+                } catch (Exception invalid) { batch.fail(); cancelGlobalPlanning(); showLoadError("Planning globale incompleto o non leggibile. Riprova."); }
+            };
+            request(endpoint, raw -> {
+                try { acceptDay.accept(SetupData.eplanningGlobalDay(new JSONArray(raw), selectedTeam, day)); }
+                catch (Exception invalid) { batch.fail(); cancelGlobalPlanning(); showLoadError("Planning globale incompleto o non leggibile. Riprova."); }
+            }, () -> {
+                try { acceptDay.accept(new JSONObject().put("unavailable", true).put("members", new JSONObject()).put("shifts", new JSONArray())); }
+                catch (Exception invalid) { batch.fail(); cancelGlobalPlanning(); showLoadError("Planning globale non leggibile."); }
+            });
         }
-        LocalDate day = start.plusDays(index);
-        status.setText("Caricamento planning globale…");
-        String endpoint = API + "planning/planningGlobalByCollaboratorProfile?filter[personnelDivision]="
-            + android.net.Uri.encode(profilePersonnelDivision) + "&filter[date]=" + day;
-        request(endpoint, raw -> {
-            try {
-                JSONObject data = SetupData.eplanningGlobalDay(new JSONArray(raw), selectedTeam, day);
-                JSONObject members = data.getJSONObject("members");
-                Iterator<String> ids = members.keys(); while (ids.hasNext()) { String id = ids.next(); collaborators.put(id, members.getString(id)); }
-                collectShifts(data.getJSONArray("shifts"));
-            } catch (Exception invalid) { showLoadError("Planning globale della squadra non leggibile."); return; }
-            loadGlobalTeamDay(start, count, index + 1, selectedTeam);
-        });
     }
     private void loadTeamWeeks(int index) {
-        if (index >= teamWeekCount) { shifts.sort(Comparator.comparing(s -> s.from)); renderTeam(currentTeamWeek); complete("Planning squadra aggiornato"); return; }
+        if (index >= teamWeekCount) { shifts.sort(Comparator.comparing(s -> s.from)); teamRosterReady = true; renderTeam(currentTeamWeek); complete("Planning squadra aggiornato"); return; }
         LocalDate start = currentTeamWeek.plusWeeks(index);
         request(teamPlanningEndpoint(start), raw -> { appendShifts(raw); loadTeamWeeks(index + 1); });
     }
@@ -862,7 +976,7 @@ public class MainActivity extends Activity {
             LocalDate monday = weekStart(searchDay);
             loadEffiplanTeam(monday, monday.plusDays(6), true, false); return;
         }
-        weekLabel.setText("Cerca cambio · W" + weekNumber(searchDay)); weekSummary.setText("Caricamento squadra…");
+        weekLabel.setText("W" + weekNumber(searchDay) + " · " + shortRange(weekStart(searchDay))); weekSummary.setText("Caricamento squadra…");
         if (teamUuid.isEmpty()) { showLoadError("Nessuna squadra associata al tuo profilo."); return; }
         LocalDate monday = weekStart(searchDay);
         request(TEAM_MEMBERS_API + "?filter[teamUuid]=" + teamUuid + "&filter[startDateInterval]=" + monday + "&filter[withPolyvalences]=true", raw -> {
@@ -926,7 +1040,7 @@ public class MainActivity extends Activity {
                         shifts.sort(Comparator.comparing(s -> s.from));
                         renderSwapForm(); complete("Planning Effiplan caricato");
                     });
-                } else { renderTeam(start); complete("Planning squadra Effiplan aggiornato"); }
+                } else { teamRosterReady = true; renderTeam(start); complete("Planning squadra Effiplan aggiornato"); }
             } catch (Exception e) { showLoadError("Planning collettivo Effiplan incompleto o non leggibile."); }
         });
     }
@@ -950,6 +1064,51 @@ public class MainActivity extends Activity {
         selector.setVisibility(authenticated && currentTab == Tab.TEAM ? View.VISIBLE : View.GONE);
         selector.setText(effiplanPopulationTitle + "  ▾");
         selector.setContentDescription("Cambia popolazione. Attuale: " + effiplanPopulationTitle);
+    }
+    private void updateTeamPeopleSelector() {
+        Button selector = findViewById(R.id.teamPeopleSelector);
+        selector.setEnabled(teamRosterReady && !collaborators.isEmpty());
+        selector.setText(teamPeopleFilter.isAll() ? "Tutti ▾" : teamPeopleFilter.selectedCount() + " selezionati ▾");
+        selector.setContentDescription("Collaboratori da mostrare: " + (teamPeopleFilter.isAll() ? "tutti" : teamPeopleFilter.selectedCount() + " selezionati"));
+    }
+    private void chooseTeamPeople() {
+        if (!authenticated || currentTab != Tab.TEAM || !teamRosterReady || collaborators.isEmpty()) return;
+        final int generation = requestGeneration;
+        final Map<String, String> roster = new HashMap<>(collaborators);
+        ArrayList<String> ids = new ArrayList<>(roster.keySet());
+        ids.sort(Comparator.comparing((String id) -> roster.get(id), String.CASE_INSENSITIVE_ORDER).thenComparing(id -> id));
+        String[] names = new String[ids.size()]; boolean[] checked = new boolean[ids.size()];
+        Map<String, Integer> nameCounts = new HashMap<>();
+        for (String name : roster.values()) nameCounts.put(name, nameCounts.getOrDefault(name, 0) + 1);
+        for (int i = 0; i < ids.size(); i++) {
+            String id = ids.get(i), name = roster.get(id);
+            names[i] = nameCounts.get(name) > 1 ? name + " · " + id.substring(Math.max(0, id.length() - 4)) : name;
+            checked[i] = teamPeopleFilter.includes(id);
+        }
+        AlertDialog dialog = new AppDialogs.Builder(this).setTitle("Collaboratori da mostrare")
+            .setMultiChoiceItems(names, checked, (d, which, selected) -> {
+                checked[which] = selected;
+                boolean any = false; for (boolean value : checked) any |= value;
+                ((AlertDialog) d).getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(any);
+            }).setNegativeButton("Annulla", null).setNeutralButton("Tutti / Nessuno", null).setPositiveButton("Applica", null).create();
+        dialog.setOnShowListener(d -> {
+            boolean any = false; for (boolean value : checked) any |= value;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(any);
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                boolean all = true; for (boolean value : checked) all &= value;
+                for (int i = 0; i < checked.length; i++) { checked[i] = !all; dialog.getListView().setItemChecked(i, !all); }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!all);
+            });
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                if (!authenticated || currentTab != Tab.TEAM || generation != requestGeneration || !teamRosterReady) { dialog.dismiss(); return; }
+                Set<String> selected = new HashSet<>();
+                for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(ids.get(i));
+                if (selected.isEmpty()) return;
+                teamPeopleFilter.select(roster.keySet(), selected);
+                dialog.dismiss(); renderTeam(currentTeamWeek);
+            });
+        });
+        dialog.show();
     }
     private void chooseEffiplanPopulation() {
         if (!authenticated || currentTab != Tab.TEAM) return;
@@ -1065,54 +1224,65 @@ public class MainActivity extends Activity {
         return SwapSearch.service(planningPortal == PlanningPortal.EFFIPLAN ? EffiplanRules.serviceLabel(s.translation) : s.translation, s.abbreviation);
     }
     private boolean selectableSwapShift(Shift s) { SwapSearch.Service service = swapService(s); return service != SwapSearch.Service.BLOCKED && service != SwapSearch.Service.UNKNOWN; }
-    private void selectSwapShifts() {
+    private void populateSwapChoices(LinearLayout content, Button find, LinearLayout results, boolean configured) {
         final String owner = collaboratorUuid; final int generation = requestGeneration;
-        ArrayList<Shift> own = new ArrayList<>(); for (Shift s : shifts) if (isOwnShift(s)) own.add(s); own.sort(Comparator.comparing(s -> s.from));
-        ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(12), dp(8), dp(12), dp(8)); scroll.addView(content);
-        content.addView(text("Seleziona uno o più turni della stessa giornata. Deseleziona quelli scelti per cambiare giorno. Verranno scambiati i turni selezionati per intero.", 13, MUTED, false));
-        Map<Shift, CheckBox> boxes = new HashMap<>();
+        ArrayList<Shift> own = new ArrayList<>();
         LocalDate monday = weekStart(searchDay);
+        Set<String> valid = new HashSet<>();
+        for (Shift s : shifts) if (isOwnShift(s) && selectableSwapShift(s) && !s.date.isBefore(monday) && !s.date.isAfter(monday.plusDays(6))) {
+            own.add(s); valid.add(shiftChoiceKey(s));
+        }
+        own.sort(Comparator.comparing(s -> s.from)); searchSelectedShifts.retainAll(valid);
+        Map<Shift, CheckBox> boxes = new HashMap<>();
+        if (own.isEmpty()) content.addView(text("Nessun turno scambiabile nella settimana selezionata.", 14, MUTED, false));
         for (int i = 0; i < 7; i++) {
-            LocalDate date = monday.plusDays(i); TextView day = text(capitalize(date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ITALIAN)) + " " + date.format(dateFormat), 14, NAVY, true); day.setPadding(0, dp(10), 0, dp(3)); content.addView(day);
-            boolean planned = false;
+            LocalDate date = monday.plusDays(i);
+            boolean hasShifts = false;
+            for (Shift s : own) if (s.date.equals(date)) { hasShifts = true; break; }
+            if (!hasShifts) continue;
+            LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setBackgroundResource(R.drawable.bg_day);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2); cp.bottomMargin = dp(8); content.addView(card, cp);
+            TextView day = text(capitalize(date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ITALIAN)) + " " + date.format(dateFormat), 14, NAVY, true); card.addView(day);
             for (Shift s : own) if (s.date.equals(date)) {
-                planned = true; CheckBox box = new CheckBox(this); box.setText(s.from.toLocalTime() + "–" + s.to.toLocalTime() + " · " + s.typeLabel() + (selectableSwapShift(s) ? "" : " (non scambiabile)")); box.setTextSize(13); box.setChecked(selectableSwapShift(s) && searchSelectedShifts.contains(shiftChoiceKey(s))); box.setEnabled(selectableSwapShift(s)); boxes.put(s, box); content.addView(box);
+                CheckBox box = new CheckBox(this); box.setText(s.timeLabel() + " · " + s.typeLabel()); box.setTextSize(14); box.setTextColor(INK);
+                box.setMinHeight(dp(48)); box.setButtonTintList(android.content.res.ColorStateList.valueOf(NAVY));
+                box.setChecked(searchSelectedShifts.contains(shiftChoiceKey(s))); boxes.put(s, box); card.addView(box);
             }
-            if (!planned) content.addView(text("Riposo", 12, MUTED, false));
         }
         Runnable updateEnabled = () -> {
             LocalDate selectedDay = null; for (Shift s : own) { CheckBox box = boxes.get(s); if (box != null && box.isChecked()) { selectedDay = s.date; break; } }
             for (Shift s : own) { CheckBox box = boxes.get(s); if (box != null) box.setEnabled(selectableSwapShift(s) && (selectedDay == null || selectedDay.equals(s.date))); }
+            find.setEnabled(configured && selectedDay != null);
         };
-        for (CheckBox box : boxes.values()) box.setOnCheckedChangeListener((button, checked) -> updateEnabled.run()); updateEnabled.run();
-        AlertDialog dialog = new AppDialogs.Builder(this).setTitle("I tuoi turni · W" + weekNumber(searchDay)).setView(scroll).setNegativeButton("Annulla", null).setPositiveButton("Seleziona", null).create();
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!authenticated || !owner.equals(collaboratorUuid) || generation != requestGeneration) { dialog.dismiss(); return; }
-            ArrayList<Shift> selected = new ArrayList<>(); for (Shift s : own) if (boxes.containsKey(s) && boxes.get(s).isChecked()) selected.add(s);
-            if (selected.isEmpty()) { new AppDialogs.Builder(this).setTitle("Scegli i turni").setMessage("Seleziona almeno un turno scambiabile.").setPositiveButton("Ho capito", null).show(); return; }
-            LocalDate date = selected.get(0).date; for (Shift s : selected) if (!date.equals(s.date)) return;
-            searchSelectedShifts.clear(); searchDay = date;
-            for (Shift s : selected) searchSelectedShifts.add(shiftChoiceKey(s));
-            dialog.dismiss(); renderSwapForm();
-        })); dialog.show();
+        for (Map.Entry<Shift, CheckBox> entry : boxes.entrySet()) entry.getValue().setOnCheckedChangeListener((button, checked) -> {
+            if (!authenticated || currentTab != Tab.SEARCH || !owner.equals(collaboratorUuid) || generation != requestGeneration || content.getParent() != weekList) return;
+            Shift shift = entry.getKey();
+            if (checked) { searchSelectedShifts.add(shiftChoiceKey(shift)); searchDay = shift.date; }
+            else searchSelectedShifts.remove(shiftChoiceKey(shift));
+            results.removeAllViews(); updateEnabled.run();
+        });
+        updateEnabled.run();
     }
     private void renderSwapForm() {
-        weekList.removeAllViews(); weekLabel.setText("Cerca cambio · W" + weekNumber(searchDay)); weekSummary.setText(weekStart(searchDay).format(dateFormat) + " – " + weekStart(searchDay).plusDays(6).format(dateFormat));
+        weekList.removeAllViews(); weekLabel.setText("W" + weekNumber(searchDay) + " · " + shortRange(weekStart(searchDay))); weekSummary.setText(weekStart(searchDay).format(dateFormat) + " – " + weekStart(searchDay).plusDays(6).format(dateFormat));
         boolean configured = swapConfigured();
-        LinearLayout setup = new LinearLayout(this); setup.setOrientation(LinearLayout.VERTICAL); setup.setPadding(dp(12), dp(10), dp(12), dp(10)); setup.setBackgroundResource(R.drawable.bg_filter); LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2); sp.bottomMargin = dp(16); weekList.addView(setup, sp);
-        setup.addView(text("LA TUA SQUADRA", 12, NAVY, true));
-        setup.addView(text(configured ? "Abilitazioni configurate · puoi cercare un cambio" : "Configura le abilitazioni prima di cercare un cambio", 12, MUTED, false));
-        searchAction("Apri Impostazioni squadra", setup, () -> selectTab(Tab.SETTINGS));
-        TextView title = text("Quando vuoi liberarti?", 20, INK, true); weekList.addView(title);
-        TextView info = text("Scegli i turni da sostituire. Sono inclusi i cambi mattino/pomeriggio nello stesso giorno, a parità di ore e rispettando il minimo giornaliero di 4 ore.", 13, MUTED, false); info.setPadding(0, dp(6), 0, dp(8)); weekList.addView(info);
-        ArrayList<Shift> selected = chosenSwapShifts();
-        searchAction(selected.isEmpty() ? "Seleziona i tuoi turni della settimana" : "Modifica turni · " + searchDay.format(dateFormat), weekList, () -> selectSwapShifts());
-        if (!selected.isEmpty()) {
-            for (Shift s : selected) { TextView chosen = text(s.from.toLocalTime() + "–" + s.to.toLocalTime() + " · " + s.typeLabel(), 13, INK, true); chosen.setPadding(dp(8), dp(5), 0, 0); weekList.addView(chosen); }
-        }
+        LinearLayout setup = new LinearLayout(this); setup.setOrientation(LinearLayout.HORIZONTAL); setup.setGravity(Gravity.CENTER_VERTICAL);
+        setup.setPadding(dp(10), dp(4), dp(6), dp(4)); setup.setBackgroundResource(R.drawable.bg_filter);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2); sp.bottomMargin = dp(10); weekList.addView(setup, sp);
+        LinearLayout setupLabel = new LinearLayout(this); setupLabel.setOrientation(LinearLayout.VERTICAL);
+        setupLabel.addView(text("LA TUA SQUADRA", 11, NAVY, true));
+        setupLabel.addView(text(configured ? "Abilitazioni configurate" : "Abilitazioni da configurare", 11, MUTED, false));
+        setup.addView(setupLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        Button settings = compactButton("Impostazioni"); settings.setAllCaps(false); settings.setTextSize(12);
+        settings.setContentDescription("Apri Impostazioni squadra"); settings.setOnClickListener(v -> selectTab(Tab.SETTINGS));
+        setup.addView(settings, new LinearLayout.LayoutParams(-2, dp(48)));
+        TextView title = text("Quando vuoi liberarti?", 20, INK, true); title.setPadding(0, 0, 0, dp(8)); weekList.addView(title);
+        LinearLayout choices = new LinearLayout(this); choices.setOrientation(LinearLayout.VERTICAL); weekList.addView(choices);
         LinearLayout results = new LinearLayout(this); results.setOrientation(LinearLayout.VERTICAL);
-        Button find = searchAction("CERCA CAMBI POSSIBILI", weekList, () -> { }); find.setEnabled(configured && !selected.isEmpty()); find.setBackgroundResource(R.drawable.bg_tab_active); find.setTextColor(Color.WHITE);
+        Button find = searchAction("Trova un cambio!", weekList, () -> { }); find.setBackgroundResource(R.drawable.bg_tab_active); find.setTextColor(Color.WHITE); find.setMinHeight(dp(52));
         find.setOnClickListener(v -> runSwapSearch(find, results)); weekList.addView(results);
+        populateSwapChoices(choices, find, results, configured);
     }
     private void runSwapSearch(Button button, LinearLayout results) {
         results.removeAllViews();
@@ -1138,11 +1308,11 @@ public class MainActivity extends Activity {
         final String user = collaboratorUuid; final int generation = requestGeneration; Map<String, EnumSet<SwapSearch.Role>> skills = configuredSkills(); Map<String, String> names = new HashMap<>(collaborators);
         final DayOfWeek firstDay = planningPortal.firstDay();
         button.setEnabled(false); button.setText("Analisi in corso…");
-        executor.execute(() -> {
+        runLoadingTask(() -> {
             SwapSearch.Result found = SwapSearch.findSelected(user, from, to, planning, skills, selected, firstDay);
             runOnUiThread(() -> {
                 if (destroyed || generation != requestGeneration || currentTab != Tab.SEARCH || results.getParent() != weekList) return;
-                button.setEnabled(true); button.setText("CERCA CAMBI POSSIBILI"); TextView summary = text(found.message, 14, INK, true); summary.setPadding(0, dp(14), 0, dp(10)); results.addView(summary);
+                button.setEnabled(true); button.setText("Trova un cambio!"); TextView summary = text(found.message, 14, INK, true); summary.setPadding(0, dp(14), 0, dp(10)); results.addView(summary);
                 if (!unrecognized.isEmpty()) results.addView(text("Servizi non riconosciuti ed esclusi dallo scambio: " + android.text.TextUtils.join(", ", unrecognized), 12, MUTED, false));
                 for (SwapSearch.Candidate candidate : found.candidates) {
                     LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(14), dp(12), dp(14), dp(12)); card.setBackgroundResource(R.drawable.bg_day); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.bottomMargin = dp(10); results.addView(card, p);
@@ -1162,40 +1332,64 @@ public class MainActivity extends Activity {
         final int generation = requestGeneration;
         final EffiplanApi client = effiplan;
         if (client == null) { clearSession(); return; }
-        executor.execute(() -> {
+        if (effiplanReadExecutor == null) effiplanReadExecutor = Executors.newSingleThreadExecutor();
+        long loadingTicket = beginLoading();
+        effiplanReadExecutor.execute(() -> {
             try {
+                if (generation != requestGeneration || Thread.currentThread().isInterrupted()) return;
                 String body = query.run(client);
                 runOnUiThread(() -> { if (!destroyed && authenticated && generation == requestGeneration) handler.handle(body); });
             } catch (EffiplanApi.AuthenticationException e) {
                 runOnUiThread(() -> { if (!destroyed && authenticated && generation == requestGeneration) clearSession(); });
+            } catch (EffiplanResponse.ReadException e) {
+                runOnUiThread(() -> { if (!destroyed && authenticated && generation == requestGeneration) showLoadError(e.getMessage()); });
             } catch (Exception e) {
                 runOnUiThread(() -> { if (!destroyed && authenticated && generation == requestGeneration) showLoadError("Impossibile caricare Effiplan. Verifica la connessione, la sessione e i permessi del portale."); });
+            } finally {
+                runOnUiThread(() -> finishLoading(loadingTicket));
             }
         });
     }
     private void request(String endpoint, ResponseHandler handler) {
+        request(endpoint, handler, null);
+    }
+    private void request(String endpoint, ResponseHandler handler, Runnable unavailableDay) {
         if (planningPortal != PlanningPortal.EPLANNING) { showLoadError("Funzione non ancora disponibile per Effiplan."); return; }
         final int generation = requestGeneration; final String requestToken = token;
-        executor.execute(() -> { HttpURLConnection connection = null; try {
+        final boolean global = endpoint.startsWith(API + "planning/planningGlobalByCollaboratorProfile");
+        ExecutorService queue = global && globalPlanningExecutor != null ? globalPlanningExecutor : executor;
+        long loadingTicket = beginLoading();
+        queue.execute(() -> { HttpURLConnection connection = null; try {
+            if (generation != requestGeneration || Thread.currentThread().isInterrupted()) return;
             connection = (HttpURLConnection) new URL(endpoint).openConnection();
+            if (global) {
+                globalPlanningConnections.add(connection);
+                if (generation != requestGeneration || Thread.currentThread().isInterrupted()) return;
+            }
             connection.setRequestProperty("Authorization", "Bearer " + requestToken); connection.setRequestProperty("Accept", "application/json");
             connection.setConnectTimeout(15000); connection.setReadTimeout(15000);
+            long started = android.os.SystemClock.elapsedRealtime();
             int code = connection.getResponseCode(); String body = read(code >= 400 ? connection.getErrorStream() : connection.getInputStream());
+            if (global) android.util.Log.i("PlanningRead", "global day: HTTP " + code + ", " + (android.os.SystemClock.elapsedRealtime() - started) + " ms");
             if (code >= 400) {
                 String stage = endpoint.startsWith(TEAM_MEMBERS_API) || endpoint.contains("/getCollaboratorsByTeam/") ? "componenti squadra"
                     : endpoint.startsWith(MONTHLY_API) ? "planning mensile" : "planning";
                 android.util.Log.w("PlanningRead", stage + ": HTTP " + code);
             }
             runOnUiThread(() -> {
-                if (destroyed || generation != requestGeneration || !authenticated) return;
+                if (destroyed || generation != requestGeneration || !authenticated || (global && globalPlanningBatch == null)) return;
                 if (code >= 200 && code < 300) handler.handle(body);
                 else if (code == 401) clearSession();
+                else if (global && SetupData.eplanningGlobalDateDenied(body)) {
+                    if (unavailableDay != null) unavailableDay.run();
+                    else showLoadError("Il portale E‑Planning non rende disponibile il planning per questa data.");
+                }
                 else if (SetupData.eplanningAuthorizationDenied(body)) showLoadError("Il tuo profilo E‑Planning non è autorizzato a consultare questa squadra. Il portale consente di leggere solo la squadra di appartenenza. Seleziona la tua squadra oppure chiedi al referente del portale di verificare i permessi.");
                 else if (code == 403) showLoadError("Il portale non autorizza la lettura della squadra selezionata. Rivedi la squadra nelle Impostazioni.");
                 else showLoadError("Impossibile aggiornare il planning (" + code + ").");
             });
-        } catch (Exception e) { runOnUiThread(() -> { if (!destroyed && generation == requestGeneration && authenticated) showLoadError("Impossibile aggiornare. Controlla la connessione e riprova."); }); }
-        finally { if (connection != null) connection.disconnect(); } });
+        } catch (Exception e) { runOnUiThread(() -> { if (!destroyed && generation == requestGeneration && authenticated && (!global || globalPlanningBatch != null)) showLoadError(global ? "E‑Planning non ha completato il caricamento. Controlla la connessione e riprova." : "Impossibile aggiornare. Controlla la connessione e riprova."); }); }
+        finally { if (connection != null) { if (global) globalPlanningConnections.remove(connection); connection.disconnect(); } runOnUiThread(() -> finishLoading(loadingTicket)); } });
     }
 
     private void parseShifts(String raw) {
@@ -1445,7 +1639,7 @@ public class MainActivity extends Activity {
             pendingCalendarSelection = selected; pendingCalendarScope = scope;
             requestPermissions(new String[] { Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR }, CALENDAR_PERMISSION_REQUEST); return;
         }
-        executor.execute(() -> {
+        runLoadingTask(() -> {
             ArrayList<CalendarChoice> calendars = new ArrayList<>();
             try { calendars = readGoogleCalendars(); } catch (SecurityException ignored) { }
             final ArrayList<CalendarChoice> available = calendars;
@@ -1507,7 +1701,7 @@ public class MainActivity extends Activity {
             if (destroyed || !dialog.isShowing()) return;
             if (!hasCalendarPermission()) { dialog.dismiss(); chooseGoogleCalendar(selection); return; }
             refresh.setEnabled(false); refresh.setAlpha(.4f);
-            executor.execute(() -> {
+            runLoadingTask(() -> {
                 try {
                     ArrayList<CalendarChoice> updated = readGoogleCalendars();
                     runOnUiThread(() -> {
@@ -1579,7 +1773,7 @@ public class MainActivity extends Activity {
         final String markerPrefix = calendarMarkerPrefix();
         if (calendarId < 0) { chooseGoogleCalendar(); return; }
         calendarSyncing = true; updateCalendarSyncIndicator();
-        executor.execute(() -> {
+        runLoadingTask(() -> {
             try {
                 LocalDateTime start = week.atStartOfDay(), end = week.plusDays(7).atStartOfDay();
                 ContentResolver resolver = getContentResolver();
@@ -1674,14 +1868,17 @@ public class MainActivity extends Activity {
         fillMonthHeight();
     }
     private void renderTeam(LocalDate monday) {
+        if (!teamRosterReady) return;
+        updateTeamPeopleSelector();
         if (teamGrouping == TeamGrouping.DAILY) { renderDailyTimeline(); return; }
         if (teamDayMode) { renderTeamDay(currentTeamDay); return; }
         weekList.removeAllViews(); weekLabel.setText(teamWeeksLabel(monday));
-        ArrayList<Shift> visible = shiftsInPeriod(monday, monday.plusDays(6)); long minutes = 0;
+        ArrayList<Shift> visible = teamShiftsInPeriod(monday, monday.plusDays(6)); long minutes = 0;
         for (Shift shift : visible) minutes += Duration.between(shift.from, shift.to).toMinutes();
         weekSummary.setText(visible.size() + " turni · " + hours(minutes));
+        appendGlobalAvailability();
         for (int i = 0; i < 7; i++) {
-            LocalDate day = monday.plusDays(i); ArrayList<Shift> daily = shiftsInPeriod(day, day);
+            LocalDate day = monday.plusDays(i); ArrayList<Shift> daily = teamShiftsInPeriod(day, day);
             TeamChart chart = new TeamChart(day, daily, teamGrouping);
             chart.setBackgroundResource(day.equals(LocalDate.now()) ? R.drawable.bg_day_current : R.drawable.bg_day);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(dp(360), teamChartMinHeight(daily))); p.bottomMargin = dp(12);
@@ -1707,6 +1904,9 @@ public class MainActivity extends Activity {
     }
     private Map<LocalDate, ArrayList<Shift>> shiftsByDay() { Map<LocalDate, ArrayList<Shift>> byDay = new HashMap<>(); for (Shift shift : shifts) byDay.computeIfAbsent(shift.date, ignored -> new ArrayList<>()).add(shift); return byDay; }
     private ArrayList<Shift> shiftsInPeriod(LocalDate start, LocalDate end) { ArrayList<Shift> result = new ArrayList<>(); for (Shift shift : shifts) if (!shift.date.isBefore(start) && !shift.date.isAfter(end)) result.add(shift); return result; }
+    private ArrayList<Shift> teamShiftsInPeriod(LocalDate start, LocalDate end) {
+        ArrayList<Shift> result = shiftsInPeriod(start, end); result.removeIf(s -> !teamPeopleFilter.includes(s.collaboratorId)); return result;
+    }
     private long workMinutes(List<Shift> list) { long minutes = 0; for (Shift shift : list) if (!shift.nonWorking && !shift.allDay) minutes += Duration.between(shift.from, shift.to).toMinutes(); return minutes; }
     private void renderEmpty(String headline, String body) { weekLabel.setText("Il tuo planning"); weekSummary.setText("Accedi al portale per vedere i turni"); weekList.removeAllViews(); weekList.addView(empty(headline, body)); }
     private View dayCard(LocalDate day, ArrayList<Shift> list) {
@@ -1756,7 +1956,7 @@ public class MainActivity extends Activity {
     private Button optionButton(String title, boolean selected) { Button button = compactButton(title); button.setAllCaps(false); button.setTextSize(11); button.setBackgroundResource(selected ? R.drawable.bg_tab_active : R.drawable.bg_filter); button.setTextColor(selected ? Color.WHITE : NAVY); button.setSelected(selected); return button; }
     private ArrayList<String> teamPeople(ArrayList<Shift> data) {
         ArrayList<String> people = new ArrayList<>();
-        for (String name : collaborators.values()) if (!people.contains(name)) people.add(name);
+        for (Map.Entry<String, String> person : collaborators.entrySet()) if (teamPeopleFilter.includes(person.getKey()) && !people.contains(person.getValue())) people.add(person.getValue());
         for (Shift shift : data) { String name = shift.collaborator.isEmpty() ? "Collaboratore" : shift.collaborator; if (!people.contains(name)) people.add(name); }
         people.sort(String::compareToIgnoreCase);
         String ownName = collaborators.get(collaboratorUuid);
@@ -1781,7 +1981,8 @@ public class MainActivity extends Activity {
     private int teamChartMinHeight(ArrayList<Shift> data) { return teamGrouping == TeamGrouping.COLLABORATOR ? dp(80 + teamPeople(data).size() * 52) : dp(280); }
     private void renderTeamDay(LocalDate day) {
         weekList.removeAllViews(); weekLabel.setText("W" + weekNumber(day) + " · " + day.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ITALIAN).toUpperCase() + " " + day.format(dateFormat).toUpperCase());
-        ArrayList<Shift> today = new ArrayList<>(); for (Shift shift : shifts) if (shift.date.equals(day)) today.add(shift); long minutes = 0; for (Shift shift : today) minutes += Duration.between(shift.from, shift.to).toMinutes(); weekSummary.setText(today.size() + " turni · " + hours(minutes));
+        ArrayList<Shift> today = teamShiftsInPeriod(day, day); long minutes = 0; for (Shift shift : today) minutes += Duration.between(shift.from, shift.to).toMinutes(); weekSummary.setText(today.size() + " turni · " + hours(minutes));
+        appendGlobalAvailability();
         TeamChart chart = new TeamChart(day, today, teamGrouping); chart.setBackgroundResource(day.equals(LocalDate.now()) ? R.drawable.bg_day_current : R.drawable.bg_day); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(390)); HorizontalScrollView viewport = scrollChart(chart, today, teamGrouping); weekList.addView(viewport, p);
         weekList.post(() -> {
             if (currentTab != Tab.TEAM || !teamDayMode || viewport.getParent() != weekList) return;
@@ -1791,9 +1992,10 @@ public class MainActivity extends Activity {
     }
     private void renderDailyTimeline() {
         weekList.removeAllViews(); LocalDate start = teamDayMode ? currentTeamDay : currentTeamWeek;
-        LocalDate end = teamDayMode ? start : start.plusDays(6); ArrayList<Shift> visible = shiftsInPeriod(start, end);
-        weekLabel.setText("W" + weekNumber(start) + (teamDayMode ? " · " + start.format(dateFormat).toUpperCase() : ""));
+        LocalDate end = teamDayMode ? start : start.plusDays(6); ArrayList<Shift> visible = teamShiftsInPeriod(start, end);
+        weekLabel.setText(teamDayMode ? "W" + weekNumber(start) + " · " + start.format(dateFormat).toUpperCase() : teamWeeksLabel(start));
         long minutes = 0; for (Shift shift : visible) minutes += Duration.between(shift.from, shift.to).toMinutes(); weekSummary.setText(visible.size() + " turni · " + hours(minutes));
+        appendGlobalAvailability();
         DailyTimeline chart = new DailyTimeline(start, teamDayMode ? 1 : 7);
         chart.setMinimumWidth(dp(1400)); chart.setBackgroundResource(R.drawable.bg_day); HorizontalScrollView scroll = new HorizontalScrollView(this); scroll.setFillViewport(true);
         scroll.addView(chart, new android.widget.FrameLayout.LayoutParams(dp(1400), -1));
@@ -1829,7 +2031,7 @@ public class MainActivity extends Activity {
         DailyTimeline(LocalDate start, int days) {
             super(); this.start = start; this.days = days; int height = dp(48);
             for (int d = 0; d < days; d++) {
-                ArrayList<Shift> daily = shiftsInPeriod(start.plusDays(d), start.plusDays(d)); daily.sort(Comparator.comparing((Shift s) -> !isOwnShift(s)).thenComparing(s -> s.from));
+                ArrayList<Shift> daily = teamShiftsInPeriod(start.plusDays(d), start.plusDays(d)); daily.sort(Comparator.comparing((Shift s) -> !isOwnShift(s)).thenComparing(s -> s.from));
                 ArrayList<ArrayList<Shift>> lanes = new ArrayList<>();
                 for (Shift shift : daily) {
                     axisStart = Math.min(axisStart, shift.from.getHour() * 60);
@@ -1867,7 +2069,7 @@ public class MainActivity extends Activity {
                     paint.setTextSize(dp(11)); canvas.drawText(shift.from.toLocalTime() + "–" + shift.to.toLocalTime() + " / " + shift.typeLabel(), box.left + dp(6), box.top + dp(30), paint); canvas.restore();
                 }
                 paint.setTypeface(android.graphics.Typeface.DEFAULT); paint.setTextSize(dp(11)); paint.setColor(MUTED);
-                if (lanes.isEmpty()) canvas.drawText("Nessun turno pianificato", left, y + dp(23), paint);
+                if (lanes.isEmpty()) canvas.drawText(globalDayUnavailable(day) ? "Data non ancora consultabile" : "Nessun turno pianificato", left, y + dp(23), paint);
                 paint.setColor(Color.rgb(203,213,225)); canvas.drawLine(0, y + height, getWidth(), y + height, paint); y += height;
             }
             endAxes();
@@ -1879,6 +2081,10 @@ public class MainActivity extends Activity {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas); beginAxes(); int w = getWidth(), h = getHeight(); float left = dp(grouping == TeamGrouping.DAY ? 48 : 96), top = dp(60), bottom = h - dp(16); int start = 7 * 60, end = 21 * 60;
             paint.setColor(INK); paint.setTextSize(dp(16)); paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); axisLabel(canvas, day.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ITALIAN) + " " + day.format(dateFormat), dp(16), dp(24), paint, false);
+            if (globalDayUnavailable(day)) {
+                paint.setColor(MUTED); paint.setTextSize(dp(14));
+                axisLabel(canvas, "Data non ancora consultabile", dp(16), dp(70), paint, false); endAxes(); return;
+            }
             ArrayList<String> people = teamPeople(data);
             if (people.isEmpty()) { paint.setColor(MUTED); paint.setTextSize(dp(14)); canvas.drawText("Nessun turno pianificato", dp(16), dp(70), paint); endAxes(); return; }
             if (grouping == TeamGrouping.DAY) drawByTime(canvas, people, left, top, w - dp(10), bottom, start, end); else drawByPerson(canvas, people, left, top, w - dp(10), bottom, start, end);
@@ -1918,6 +2124,15 @@ public class MainActivity extends Activity {
             canvas.drawText(shift.typeLabel(), box.left+dp(4), typeY, paint);
             canvas.restore();
         }
+    }
+    private boolean globalDayUnavailable(LocalDate day) {
+        return planningPortal == PlanningPortal.EPLANNING && unavailableGlobalDays.contains(day);
+    }
+    private void appendGlobalAvailability() {
+        if (planningPortal != PlanningPortal.EPLANNING || unavailableGlobalDays.isEmpty()) return;
+        int count = teamDayMode ? 1 : 7;
+        if (unavailableGlobalDays.size() == count) weekSummary.setText("Planning non disponibile per il periodo");
+        else weekSummary.append(" · " + unavailableGlobalDays.size() + " giorni non disponibili");
     }
     private void renderTeamByCollaborator(LocalDate start, LocalDate end) {
         weekList.removeAllViews(); weekLabel.setText(teamWeeksLabel(start));
@@ -1981,7 +2196,7 @@ public class MainActivity extends Activity {
     }
     private LocalDate weekStart(LocalDate date) { return planningPortal.weekStart(date); }
     private String weekNumber(LocalDate date) { return String.valueOf(planningPortal.weekNumber(date)); }
-    private String teamWeeksLabel(LocalDate start) { StringBuilder label = new StringBuilder(); for (int i = 0; i < teamWeekCount; i++) { if (i > 0) label.append(", "); label.append("W").append(weekNumber(start.plusWeeks(i))); } return label.toString(); }
+    private String teamWeeksLabel(LocalDate start) { StringBuilder label = new StringBuilder(); for (int i = 0; i < teamWeekCount; i++) { if (i > 0) label.append(", "); LocalDate week = start.plusWeeks(i); label.append("W").append(weekNumber(week)).append(" · ").append(shortRange(week)); } return label.toString(); }
     private String shortRange(LocalDate monday) { return monday.format(DateTimeFormatter.ofPattern("MMM", Locale.ITALIAN)).toUpperCase() + " " + monday.getDayOfMonth() + "-" + monday.plusDays(6).getDayOfMonth(); }
     private String capitalize(String value) { return value.isEmpty() ? value : Character.toUpperCase(value.charAt(0)) + value.substring(1); }
     private View empty(String headline, String body) { LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setGravity(Gravity.CENTER); box.setPadding(dp(28), dp(36), dp(28), dp(36)); box.setBackgroundResource(R.drawable.bg_day); box.addView(text(headline, 18, INK, true)); TextView hint = text(body, 14, MUTED, false); hint.setGravity(Gravity.CENTER); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = dp(8); hint.setLayoutParams(p); box.addView(hint); return box; }
@@ -1997,7 +2212,7 @@ public class MainActivity extends Activity {
         return luminance > .179 ? Color.BLACK : Color.WHITE;
     }
     private int lighten(int color, float amount) { int r = (int) (Color.red(color) + (255 - Color.red(color)) * amount), g = (int) (Color.green(color) + (255 - Color.green(color)) * amount), b = (int) (Color.blue(color) + (255 - Color.blue(color)) * amount); return Color.rgb(r, g, b); }
-    @Override protected void onDestroy() { destroyed = true; if (setupController != null) setupController.destroy(); if (activeCalendarDialog != null) activeCalendarDialog.dismiss(); pendingCalendarSelection = null; if (updater != null) updater.destroy(); if (workday != null) workday.destroy(); authGeneration++; authHandler.removeCallbacksAndMessages(null); requestGeneration++; executor.shutdownNow(); portal.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { destroyed = true; loadingHandler.removeCallbacksAndMessages(null); cancelEffiplanReads(); cancelGlobalPlanning(); if (setupController != null) setupController.destroy(); if (activeCalendarDialog != null) activeCalendarDialog.dismiss(); pendingCalendarSelection = null; if (updater != null) updater.destroy(); if (workday != null) workday.destroy(); authGeneration++; authHandler.removeCallbacksAndMessages(null); requestGeneration++; executor.shutdownNow(); portal.destroy(); super.onDestroy(); }
 
     private static class Shift {
         LocalDateTime from, to; LocalDate date; String translation, abbreviation, collaborator, collaboratorId, typeId; int color; Integer fontColor; boolean absence, allDay, nonWorking;

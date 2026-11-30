@@ -1,0 +1,5 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/loadingBanner" android:visibility="gone" android:orientation="vertical" android:gravity="center" android:background="#F6F7FB" android:padding="24dp" android:clickable="true" android:layout_width="match_parent" android:layout_height="match_parent" android:accessibilityLiveRegion="polite">
+    <ProgressBar android:indeterminate="true" android:indeterminateTint="#243B74" android:importantForAccessibility="no" android:layout_width="48dp" android:layout_height="48dp" />
+    <TextView android:text="Caricamento in corso…" android:textColor="#192A4A" android:textSize="18sp" android:textStyle="bold" android:gravity="center" android:layout_marginTop="20dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <TextView android:id="@+id/loadingMessage" android:textColor="#64748B" android:textSize="13sp" android:gravity="center" android:layout_marginTop="8dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+</LinearLayout>

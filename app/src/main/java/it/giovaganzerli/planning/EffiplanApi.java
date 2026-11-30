@@ -22,6 +22,10 @@ final class EffiplanApi {
     private final java.util.Map<String, JSONObject> displays = new java.util.HashMap<>();
     private final java.util.Map<String, Long> displayTimes = new java.util.HashMap<>();
     private SetupRules.Team verifiedMembership;
+    private final java.util.Map<Thread, HttpURLConnection> readConnections = new java.util.concurrent.ConcurrentHashMap<>();
+    void cancelInterruptedReads() {
+        readConnections.forEach((thread, connection) -> { if (thread.isInterrupted()) connection.disconnect(); });
+    }
     EffiplanApi(String origin, String token, String role, String user) throws Exception {
         URI uri = new URI(origin);
         if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null || !(uri.getPath().isEmpty() || "/".equals(uri.getPath()))) throw new Exception("Origine non valida");
@@ -62,6 +66,7 @@ final class EffiplanApi {
         try {
             verifiedMembership = SetupData.effiplanMembership(call("/v1/synoptic/" + encode(user) + "/personal?roleId=" + encode(role), null));
         } catch (AuthenticationException expired) { throw expired; }
+        catch (java.io.InterruptedIOException cancelled) { throw cancelled; }
         catch (Exception unavailable) {
             try {
                 verifiedMembership = SetupData.effiplanMembership(call("/v2/employees/" + encode(user) + "?categories=identity&roleId=" + encode(role), null));
@@ -145,10 +150,12 @@ final class EffiplanApi {
             .put("restriType", group.getString("type")).put("restriValue", group.getString("value")).put("limit", 50);
         JSONArray allPersons = new JSONArray(), allShifts = new JSONArray(), allBlocks = new JSONArray();
         java.util.Set<String> seen = new java.util.HashSet<>();
-        int offset = 0;
+        int offset = 0, previousTotal = -1;
         while (true) {
             request.put("offset", offset);
             JSONObject page = call("/v3/activities/events?roleId=" + encode(role), request);
+            int total = EffiplanResponse.pageTotal(page, offset, previousTotal);
+            previousTotal = total;
             JSONArray people = page.getJSONArray("persons");
             for (int i = 0; i < people.length(); i++) {
                 JSONObject person = people.getJSONObject(i);
@@ -163,7 +170,6 @@ final class EffiplanApi {
                 JSONArray blocks = EffiplanData.absences(page, start, end);
                 for (int i = 0; i < blocks.length(); i++) allBlocks.put(blocks.get(i));
             }
-            int total = page.getInt("totalEmp");
             if (offset + people.length() >= total) break;
             if (people.length() == 0 || offset + people.length() > 5000) throw new Exception("Squadra incompleta");
             offset += people.length();
@@ -189,6 +195,7 @@ final class EffiplanApi {
         return exchange(path, body == null ? null : body.toString(), false);
     }
     private JSONObject exchange(String path, String body, boolean attendanceWrite) throws Exception {
+        if (!attendanceWrite && Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Lettura annullata");
         if (attendanceWrite) {
             if (!path.equals("/v1/self/clocks?roleId=" + encode(role)) || body == null) throw new Exception("Operazione non consentita");
         } else if (!path.startsWith("/v2/users/settings/menu?") && !path.matches("/v1/settings/functions/(UFH|UPC|USD)/models(/\\d+)?\\?.*") && !path.startsWith("/v3/activities/events?") && !path.startsWith("/v1/users/settings/context?") && !path.startsWith("/v2/settings/lists/types/SEH?") && !path.startsWith("/v1/settings/lists/types?")
@@ -199,6 +206,10 @@ final class EffiplanApi {
         String endpoint = origin + "/webquartz/hq-web/api" + path;
         HttpURLConnection connection = (HttpURLConnection) new java.net.URL(endpoint).openConnection();
         try {
+            if (!attendanceWrite) {
+                readConnections.put(Thread.currentThread(), connection);
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Lettura annullata");
+            }
             connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(15000); connection.setReadTimeout(20000);
             connection.setRequestProperty("x-hq-token", token); connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("x-hq-idTransaction", String.valueOf(Math.floorMod(UUID.randomUUID().getMostSignificantBits(), 10000000000L)));
@@ -214,8 +225,8 @@ final class EffiplanApi {
             }
             int status = connection.getResponseCode();
             if (status == 401 || (status >= 300 && status < 400)) throw new AuthenticationException();
-            if (status == 403) throw new Exception("Il portale non autorizza questa lettura.");
-            if (status < 200 || status >= 300) throw new Exception("Lettura Effiplan non riuscita");
+            if (status == 403) throw new EffiplanResponse.ReadException("Il portale Effiplan non autorizza questa lettura.");
+            if (status < 200 || status >= 300) throw new EffiplanResponse.ReadException("Lettura Effiplan non riuscita (HTTP " + status + "). Riprova.");
             if (connection.getContentType() == null || !connection.getContentType().contains("application/json")) throw new Exception("Formato Effiplan non supportato");
             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
             try (InputStream input = connection.getInputStream()) {
@@ -226,9 +237,12 @@ final class EffiplanApi {
                 }
             }
             JSONObject response = new JSONObject(output.toString("UTF-8"));
-            if (!"SUCCESS".equals(response.optString("status"))) throw new Exception("Richiesta non autorizzata o non disponibile");
-            return attendanceWrite ? response : response.getJSONObject("content");
-        } finally { connection.disconnect(); }
+            if (attendanceWrite) {
+                if (!"SUCCESS".equals(response.optString("status"))) throw new Exception("Richiesta non autorizzata o non disponibile");
+                return response;
+            }
+            return EffiplanResponse.content(response);
+        } finally { if (!attendanceWrite) readConnections.remove(Thread.currentThread(), connection); connection.disconnect(); }
     }
     private String encode(String value) throws Exception { return URLEncoder.encode(value, "UTF-8"); }
 }

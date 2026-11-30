@@ -13,6 +13,8 @@ public class SetupDataTest {
         throw new AssertionError(label);
     }
     public static void main(String[] args) throws Exception {
+        check(SetupData.eplanningGlobalDateDenied("{\"exceptions\":[{\"translationCode\":\"GLOBAL_PLANNING_DATE_NOT_VALID\"}]}"), "global future-date denial recognized");
+        check(!SetupData.eplanningGlobalDateDenied("{\"exceptions\":[{\"translationCode\":\"PROFILE_AUTHORIZATION_ERROR\"}]}"), "date and permission restrictions distinguished");
         String globalUser = "00000000-0000-0000-0000-000000000010";
         java.time.LocalDate globalDay = java.time.LocalDate.of(2026, 11, 27);
         JSONObject globalPeriod = new JSONObject().put("collaboratorUuid", globalUser)

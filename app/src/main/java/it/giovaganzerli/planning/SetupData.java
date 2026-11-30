@@ -8,6 +8,14 @@ import java.util.List;
 import java.util.Map;
 
 final class SetupData {
+    static boolean eplanningGlobalDateDenied(String body) {
+        try {
+            JSONArray errors = new JSONObject(body).optJSONArray("exceptions");
+            if (errors != null) for (int i = 0; i < errors.length(); i++)
+                if ("GLOBAL_PLANNING_DATE_NOT_VALID".equals(errors.getJSONObject(i).optString("translationCode"))) return true;
+        } catch (Exception ignored) { }
+        return false;
+    }
     /** Global planning is a day-level, collaborator-authorised read, not a manager roster. */
     static JSONObject eplanningGlobalDay(JSONArray groups, String teamName, java.time.LocalDate day) throws Exception {
         JSONObject members = new JSONObject();

@@ -24,6 +24,20 @@ public class EffiplanDataTest {
         return new JSONObject().put("direction", direction).put("period", new JSONObject().put("realdt", time));
     }
     public static void main(String[] args) throws Exception {
+        JSONObject successful = new JSONObject().put("status", "SUCCESS").put("content", new JSONObject());
+        check(EffiplanResponse.content(successful).length() == 0, "Effiplan success envelope");
+        JSONObject rejected = new JSONObject().put("status", "FAILED").put("messages", new JSONArray()
+            .put(new JSONObject().put("code", "PUX_0008").put("level", "ERROR").put("reason", "Synthetic")));
+        rejects(() -> EffiplanResponse.content(rejected), "HTTP 200 FAILED is not an empty planning");
+        rejects(() -> EffiplanResponse.content(new JSONObject().put("status", "SUCCESS")), "missing content is not an empty planning");
+        JSONObject page = new JSONObject().put("offset", 0).put("totalEmp", 2).put("persons", new JSONArray().put(new JSONObject()));
+        check(EffiplanResponse.pageTotal(page, 0, -1) == 2, "first page total");
+        JSONObject last = new JSONObject().put("offset", 1).put("totalEmp", 2).put("persons", new JSONArray().put(new JSONObject()));
+        check(EffiplanResponse.pageTotal(last, 1, 2) == 2, "last page complete");
+        rejects(() -> EffiplanResponse.pageTotal(last, 0, 2), "wrong offset rejected");
+        rejects(() -> EffiplanResponse.pageTotal(last, 1, 3), "changed population total rejected");
+        rejects(() -> EffiplanResponse.pageTotal(new JSONObject().put("offset", 0).put("totalEmp", 2).put("persons", new JSONArray()), 0, -1), "empty incomplete page rejected");
+        check(EffiplanResponse.pageTotal(new JSONObject().put("offset", 0).put("totalEmp", 0).put("persons", new JSONArray()), 0, -1) == 0, "legitimate empty population accepted");
         JSONArray roster = new JSONArray().put(new JSONObject().put("uuid", "opaque-member-a").put("name", "Nome Test"))
             .put(new JSONObject().put("uuid", "opaque-member-b").put("name", "Nome Test"));
         java.util.Map<String, String> members = EffiplanData.members(roster);

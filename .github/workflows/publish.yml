@@ -88,11 +88,14 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/rule-tests"
-          javac -d "$RUNNER_TEMP/rule-tests" app/src/main/java/it/giovaganzerli/planning/{SwapSearch,UpdateRules,WorkdayRules,PlanningPortal,EffiplanRules}.java tests/{SwapSearchTest,UpdateRulesTest,WorkdayRulesTest,PortalRulesTest}.java
+          javac -d "$RUNNER_TEMP/rule-tests" app/src/main/java/it/giovaganzerli/planning/{SwapSearch,UpdateRules,WorkdayRules,PlanningPortal,EffiplanRules,GlobalPlanningBatch,LoadingTracker,TeamPeopleFilter}.java tests/{SwapSearchTest,UpdateRulesTest,WorkdayRulesTest,PortalRulesTest,GlobalPlanningBatchTest,LoadingTrackerTest,TeamPeopleFilterTest}.java
           java -cp "$RUNNER_TEMP/rule-tests" it.giovaganzerli.planning.SwapSearchTest
           java -cp "$RUNNER_TEMP/rule-tests" it.giovaganzerli.planning.UpdateRulesTest
           java -cp "$RUNNER_TEMP/rule-tests" it.giovaganzerli.planning.WorkdayRulesTest
           java -cp "$RUNNER_TEMP/rule-tests" it.giovaganzerli.planning.PortalRulesTest
+          java -cp "$RUNNER_TEMP/rule-tests" it.giovaganzerli.planning.GlobalPlanningBatchTest
+          java -cp "$RUNNER_TEMP/rule-tests" it.giovaganzerli.planning.LoadingTrackerTest
+          java -cp "$RUNNER_TEMP/rule-tests" it.giovaganzerli.planning.TeamPeopleFilterTest
           python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Lint and build
         run: |

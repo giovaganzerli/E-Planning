@@ -14,8 +14,8 @@ for (url in [portalUrl, apiBaseUrl, effiplanOrigin]) {
         throw new GradleException('Configurare PORTAL_URL, API_BASE_URL ed EFFIPLAN_ORIGIN come origini HTTPS nei Secrets o in secrets.properties (ignorato da Git).')
     }
 }
-def buildNumber = (System.getenv('APP_VERSION_CODE') ?: '2064').toInteger()
-def buildVersion = System.getenv('APP_VERSION_NAME') ?: '0.5.64'
+def buildNumber = (System.getenv('APP_VERSION_CODE') ?: '2087').toInteger()
+def buildVersion = System.getenv('APP_VERSION_NAME') ?: '0.5.87'
 def keyPath = System.getenv('ANDROID_KEYSTORE_PATH') ?: new File(System.getProperty('user.home'), '.android/debug.keystore').absolutePath
 
 android { namespace 'it.giovaganzerli.planning'; compileSdk 35
@@ -55,6 +55,7 @@ configurations { effiplanFixtures }
 dependencies { effiplanFixtures 'org.json:json:20240303' }
 tasks.register('compileEffiplanFixtures', JavaCompile) {
     source files('src/main/java/it/giovaganzerli/planning/EffiplanData.java',
+        'src/main/java/it/giovaganzerli/planning/EffiplanResponse.java',
         'src/main/java/it/giovaganzerli/planning/EffiplanRules.java',
         'src/main/java/it/giovaganzerli/planning/WorkdayRules.java',
         'src/main/java/it/giovaganzerli/planning/SwapSearch.java',

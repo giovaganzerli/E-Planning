@@ -1,42 +1,33 @@
 # Novità
 
-- E‑Planning · lettura delle squadre tramite l’API della Pianificazione globale, verificata sul portale; disponibile anche Tutto il negozio in vista giornaliera.
-- E‑Planning · messaggio esplicito quando il server nega la consultazione di altre squadre per i permessi del profilo, anche con risposta HTTP 400.
-- E‑Planning · elenco componenti delle altre squadre letto tramite l’API dedicata, invece del PlanningManager.
-- E‑Planning · diagnostica del caricamento squadra senza dati personali o token.
-- Squadra · titolo del giorno sempre visibile durante lo scorrimento orizzontale in tutti i raggruppamenti.
-- Squadra · intervallo automatico: settimana per le squadre, giorno per popolazioni/negozi Effiplan; assi trasparenti ancorati durante lo scorrimento.
-- E‑Planning · consultazione delle altre squadre tramite planning mensile dei componenti, senza endpoint riservato ai manager.
-- Squadra · selettore squadra ripristinato su entrambi i portali; barra fissa con etichette e campi compatti.
-- Squadra · comandi compatti fissi sopra al planning; la settimana apre con il giorno corrente come primo contenuto visibile.
-- Squadra · preferenze di intervallo e raggruppamento persistenti; apertura e cambio intervallo riportano al giorno/settimana corrente.
-- Testata · rimosso il sottotitolo provvisorio prima dell’indicazione del portale.
-- Testata · nome del portale in corsivo.
-- Testata · il sottotitolo indica il portale selezionato.
-- Navigazione · tocco su icona o nome dell’app per tornare alla settimana corrente; portale attivo sempre indicato nella testata.
-- Scelta portale · URL dei portali mostrati sotto il nome, in piccolo grigio corsivo.
-- E‑Planning · i turni già conclusi della settimana corrente restano visibili.
-- Accesso · dopo il login ogni pagina HTTPS sul dominio autorizzato acquisisce subito la sessione, anche con atterraggi diversi dalla home.
-- Interfaccia · errore di caricamento spostato dall’intestazione a una schermata dedicata con pulsante Riprova.
-- Effiplan · richieste di assenza opzionali: un modello che non le espone non blocca più il caricamento del planning.
-- Effiplan · richieste di assenza, come INDISPO, mostrate senza conteggio nel monte ore.
-- Effiplan · PAV e tutte le altre voci in Assenze compaiono nel planning e le assenze orarie entrano nel monte ore.
-- Effiplan · numeri settimana allineati al portale (domenica–sabato, settimana contenente il 1° gennaio = 1).
-- Effiplan · corretto il limite finale della query: i turni del sabato rientrano nel totale domenica–sabato.
-- Impostazioni · rimossa la barra di navigazione dei periodi su entrambi i portali.
-- Account · configurazione separata per utente e portale, anche sullo stesso dispositivo.
-- Cambio portale · nessuna nuova configurazione se l’account del portale selezionato è già configurato.
-- Aggiornamento · configurazione richiesta al primo accesso anche agli utenti delle versioni precedenti, mantenendo le preferenze compatibili.
-- Squadra manuale · verifica dell’utente tra i membri; scelta annullata con errore se assente.
-- Novità versione · popup solo dopo accesso e configurazione completati.
-- Effiplan · riconoscimento squadra anche senza permesso di accesso al dossier collaboratore.
-- Configurazione · selezione manuale della squadra e pagina semplificata, con colleghi solo nel popup dei ruoli.
-- Primo accesso · configurazione guidata per ogni account e portale.
-- Squadra · appartenenza e colleghi rilevati dal profilo, ruoli configurabili subito.
-- Configurazione · portale modificabile e pulsante fisso “Salva e continua →”.
-- Google Calendar · icona sempre disponibile in Settimana e configurazione tramite popup.
-- E-Planning · selettore Squadra e categorie dei tipi di turno.
-- Accesso · rilevamento trasferimenti e nuova conferma dei ruoli, senza riutilizzare quelli della vecchia squadra.
+- Squadra · filtro Collaboratori a selezione multipla, inizialmente su Tutti, con grafici e totali aggiornati su entrambi i portali.
+- Cambio turno · turni selezionabili direttamente nella pagina, solo nei giorni con turni scambiabili, e pulsante “Trova un cambio!”.
+- Caricamento · animazione al centro dell’area contenuti con tempo trascorso e gestione delle richieste superate.
+
+## Planning e visualizzazione
+
+- E‑Planning · altre squadre e Tutto il negozio letti tramite l’API della Pianificazione globale.
+- E‑Planning · letture giornaliere in parallelo limitato; disponibilità verificata sul portale per ogni data, senza limiti fissi di settimane.
+- E‑Planning · giorni non disponibili distinti dai giorni senza turni; riepilogo esplicito per periodi parzialmente consultabili.
+- E‑Planning · turni già conclusi della settimana corrente mantenuti visibili.
+- Effiplan · controlli su SUCCESS/FAILED, contenuto e completezza della paginazione, distinti dalle regole E‑Planning.
+- Effiplan · numerazione settimane allineata al portale e inclusione del sabato nelle settimane domenica–sabato.
+- Effiplan · voci orarie come PAV incluse nel planning e nel monte ore; richieste di assenza supportate dal portale visualizzate senza conteggio ore.
+- Squadra · comandi fissi e compatti, intervallo settimanale per squadra e giornaliero per negozio/popolazione.
+- Squadra · raggruppamento salvato tra riaperture e portali; giorno corrente all’apertura, etichette degli assi e titolo del giorno ancorati durante lo scroll.
+- Squadra e Cambio turno · testata con numero settimana e intervallo date.
+
+## Accesso e interfaccia
+
+- Accesso · sessione rilevata anche su percorsi di atterraggio diversi dalla home, sul dominio autorizzato del portale.
+- Testata · portale selezionato in corsivo; icona e nome dell’app riportano alla settimana corrente.
+- Scelta portale · URL sotto al nome in piccolo grigio corsivo.
+- Errori · messaggio nell’area contenuti con pulsante Riprova.
+- Cambio turno · barra La tua squadra compatta e selezione di più turni della stessa giornata.
+- Configurazione · separata per account e portale; nessuna ripetizione quando già completata e valida.
+- Squadra manuale · verifica della presenza dell’utente tra i membri, senza modificare l’appartenenza sul portale.
+- Effiplan · rilevamento della squadra anche quando il ruolo non consente l’accesso al dossier.
+- Novità versione · mostrate dopo accesso e configurazione.
 
 ## Correzioni pubblicazione precedenti
 
