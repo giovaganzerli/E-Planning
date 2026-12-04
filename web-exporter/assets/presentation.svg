@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-labelledby="title description">
+  <title id="title">E-Planning PDF Exporter</title>
+  <desc id="description">Illustrazione di PLANNING to PDF, una finestra del browser e un planning PDF colorato. Tutti i dati sono dimostrativi.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#102b48"/><stop offset="1" stop-color="#24627c"/>
+    </linearGradient>
+    <linearGradient id="accent" x2="1" y2="1">
+      <stop stop-color="#75efcf"/><stop offset="1" stop-color="#92d7ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="480" rx="28" fill="url(#background)"/>
+  <circle cx="1040" cy="30" r="235" fill="#ffffff" opacity=".04"/>
+  <circle cx="710" cy="505" r="185" fill="#75efcf" opacity=".05"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <rect x="48" y="46" width="235" height="30" rx="15" fill="#ffffff" opacity=".12"/>
+    <text x="65" y="66" fill="#d6edff" font-size="12" font-weight="700" letter-spacing="1.4">BROWSER · GOOGLE APPS SCRIPT</text>
+    <text x="48" y="145" fill="white" font-size="55" font-weight="700" letter-spacing="-1">Dal planning</text>
+    <text x="48" y="208" fill="url(#accent)" font-size="55" font-weight="700" letter-spacing="-1">al PDF.</text>
+    <text x="50" y="253" fill="#d4e8f4" font-size="18">Un segnalibro. Le tue squadre.</text>
+    <text x="50" y="281" fill="#d4e8f4" font-size="18">Il documento pronto da aprire.</text>
+    <rect x="48" y="312" width="255" height="54" rx="14" fill="#75efcf"/>
+    <text x="73" y="346" fill="#10383f" font-size="22" font-weight="700">PLANNING to PDF</text>
+    <text x="50" y="405" fill="#c2dfe9" font-size="14">A4 orizzontale o verticale · Colori del portale</text>
+    <rect x="520" y="78" width="559" height="322" rx="20" fill="#0a2638" opacity=".25"/>
+    <rect x="512" y="70" width="559" height="322" rx="20" fill="#f4f7fc"/>
+    <path d="M532 70h519a20 20 0 0 1 20 20v25H512V90a20 20 0 0 1 20-20Z" fill="#dfe8f5"/>
+    <circle cx="535" cy="92" r="5" fill="#ed8190"/>
+    <circle cx="553" cy="92" r="5" fill="#e8bd65"/>
+    <circle cx="571" cy="92" r="5" fill="#61c5b0"/>
+    <rect x="600" y="83" width="337" height="20" rx="7" fill="#f6f9ff"/>
+    <text x="534" y="153" fill="#192a4a" font-size="22" font-weight="700">E-Planning PDF Exporter</text>
+    <text x="535" y="177" fill="#64748b" font-size="12">Scegli il giorno, le squadre e l’orientamento.</text>
+    <rect x="534" y="197" width="173" height="38" rx="8" fill="white" stroke="#d3ddeb"/>
+    <text x="547" y="221" fill="#243b74" font-size="13">Data del planning</text>
+    <rect x="720" y="209" width="13" height="13" rx="3" fill="#243b74"/>
+    <path d="m723 215 3 3 4-6" fill="none" stroke="white" stroke-width="1.5"/>
+    <text x="740" y="220" fill="#243b74" font-size="12">Orizzontale</text>
+    <rect x="837" y="209" width="13" height="13" rx="3" fill="white" stroke="#9eafc6"/>
+    <text x="857" y="220" fill="#64748b" font-size="12">Verticale</text>
+    <rect x="534" y="250" width="384" height="53" rx="9" fill="white" stroke="#d3ddeb"/>
+    <rect x="548" y="268" width="14" height="14" rx="3" fill="#243b74"/>
+    <path d="m551 274 3 3 5-7" fill="none" stroke="white" stroke-width="1.5"/>
+    <text x="574" y="279" fill="#192a4a" font-size="14">Tutto il negozio</text>
+    <rect x="534" y="322" width="159" height="42" rx="10" fill="#243b74"/>
+    <text x="556" y="348" fill="white" font-size="14" font-weight="700">ESPORTA PDF</text>
+    <path d="M933 267h38m-9-9 9 9-9 9" fill="none" stroke="#6597b6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="995" y="160" width="163" height="264" rx="12" fill="#071d2c" opacity=".2"/>
+    <rect x="987" y="152" width="163" height="264" rx="12" fill="white"/>
+    <path d="M1119 152h19a12 12 0 0 1 12 12v19Z" fill="#e1eafa"/>
+    <rect x="1001" y="170" width="43" height="22" rx="6" fill="#ffe1e7"/>
+    <text x="1010" y="186" fill="#ac3655" font-size="12" font-weight="700">PDF</text>
+    <text x="1001" y="222" fill="#192a4a" font-size="12" font-weight="700">PLANNING</text>
+    <text x="1001" y="242" fill="#64748b" font-size="9">DATI DIMOSTRATIVI</text>
+    <rect x="1001" y="257" width="135" height="17" rx="3" fill="#e8f0fa"/>
+    <g fill="#ccd6e5">
+      <rect x="1001" y="288" width="34" height="5" rx="2"/>
+      <rect x="1001" y="313" width="27" height="5" rx="2"/>
+      <rect x="1001" y="338" width="32" height="5" rx="2"/>
+      <rect x="1001" y="363" width="30" height="5" rx="2"/>
+    </g>
+    <rect x="1045" y="282" width="78" height="14" rx="3" fill="#4a8cc7"/>
+    <rect x="1053" y="307" width="41" height="14" rx="3" fill="#bc68cf"/>
+    <rect x="1094" y="307" width="33" height="14" rx="3" fill="#f4b655"/>
+    <rect x="1040" y="332" width="66" height="14" rx="3" fill="#34b89b"/>
+    <rect x="1067" y="357" width="60" height="14" rx="3" fill="#4a8cc7"/>
+    <text x="50" y="453" fill="#bdd8e5" font-size="11">ILLUSTRAZIONE · DATI DIMOSTRATIVI · PROGETTO INDIPENDENTE</text>
+  </g>
+</svg>

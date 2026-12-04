@@ -9,6 +9,7 @@ sources = [
 ]
 files = [folder / "src" / name for name in sources]
 files += [folder / "README.md", folder / "THIRD_PARTY_LICENSE.txt"]
+files += [folder / "docs" / "GUIDA_TECNICA.md", folder / "assets" / "presentation.svg"]
 for path in files:
     if not path.is_file():
         raise FileNotFoundError(path)

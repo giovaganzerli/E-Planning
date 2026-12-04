@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-labelledby="title description">
+  <title id="title">E-PLANNING per Android</title>
+  <desc id="description">Illustrazione con una scheda planning, un telefono e le funzioni calendario, cambi turno e PDF. Tutti i dati sono dimostrativi.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#121d44"/><stop offset="1" stop-color="#3038a0"/>
+    </linearGradient>
+    <linearGradient id="accent" x2="1" y2="1">
+      <stop stop-color="#6ce8cf"/><stop offset="1" stop-color="#9ebaff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="480" rx="28" fill="url(#background)"/>
+  <circle cx="1130" cy="50" r="220" fill="#ffffff" opacity=".04"/>
+  <circle cx="710" cy="480" r="200" fill="#71e7d0" opacity=".06"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <rect x="48" y="46" width="222" height="30" rx="15" fill="#ffffff" opacity=".12"/>
+    <text x="64" y="66" fill="#dce8ff" font-size="12" font-weight="700" letter-spacing="1.5">ANDROID · DUE PORTALI</text>
+    <text x="48" y="142" fill="white" font-size="54" font-weight="700" letter-spacing="-1">Il planning.</text>
+    <text x="48" y="203" fill="url(#accent)" font-size="54" font-weight="700" letter-spacing="-1">Sempre con te.</text>
+    <text x="50" y="246" fill="#d9e3ff" font-size="18">Settimana, squadra e cambi turno.</text>
+    <text x="50" y="273" fill="#d9e3ff" font-size="18">Più chiarezza nella tua giornata.</text>
+    <g font-size="13" font-weight="700">
+      <rect x="48" y="310" width="132" height="38" rx="19" fill="#69e1c4"/>
+      <text x="69" y="334" fill="#102d3a">E-Planning</text>
+      <rect x="192" y="310" width="110" height="38" rx="19" fill="#c6bcff"/>
+      <text x="220" y="334" fill="#24204e">Effiplan</text>
+      <rect x="314" y="310" width="122" height="38" rx="19" fill="#ffb5a7"/>
+      <text x="339" y="334" fill="#542726">Export PDF</text>
+    </g>
+    <path d="M50 392h24m-12-12v24" stroke="#83e7d4" stroke-width="2" stroke-linecap="round"/>
+    <text x="90" y="398" fill="#c7d5f7" font-size="15">Google Calendar, quando lo vuoi tu.</text>
+    <rect x="807" y="26" width="300" height="420" rx="39" fill="#0c1631"/>
+    <rect x="819" y="39" width="276" height="394" rx="29" fill="#f3f6fc"/>
+    <rect x="897" y="47" width="120" height="18" rx="9" fill="#0c1631"/>
+    <text x="840" y="102" fill="#243b74" font-size="20" font-weight="700">E-PLANNING</text>
+    <text x="840" y="125" fill="#64748b" font-size="12">Il tuo planning · esempio</text>
+    <rect x="837" y="145" width="240" height="38" rx="11" fill="#e1e9fa"/>
+    <text x="851" y="169" fill="#243b74" font-size="12" font-weight="700">SETTIMANA</text>
+    <text x="962" y="169" fill="#64748b" font-size="12">MESE</text>
+    <text x="843" y="215" fill="#192a4a" font-size="14" font-weight="700">La tua giornata</text>
+    <rect x="837" y="229" width="240" height="78" rx="14" fill="white"/>
+    <rect x="837" y="229" width="5" height="78" rx="2" fill="#34b89b"/>
+    <text x="853" y="252" fill="#64748b" font-size="11">ATTIVITÀ DIMOSTRATIVA</text>
+    <text x="853" y="278" fill="#192a4a" font-size="22" font-weight="700">09:00 — 13:00</text>
+    <rect x="837" y="320" width="240" height="41" rx="11" fill="#243b74"/>
+    <text x="864" y="346" fill="white" font-size="13" font-weight="700">Planning di squadra</text>
+    <g fill="#cbd5e1">
+      <rect x="847" y="389" width="34" height="5" rx="2"/>
+      <rect x="908" y="389" width="34" height="5" rx="2"/>
+      <rect x="969" y="389" width="34" height="5" rx="2"/>
+      <rect x="1030" y="389" width="34" height="5" rx="2"/>
+    </g>
+    <rect x="581" y="175" width="278" height="178" rx="19" fill="#08142d" opacity=".2"/>
+    <rect x="573" y="167" width="278" height="178" rx="19" fill="white"/>
+    <text x="595" y="198" fill="#192a4a" font-size="16" font-weight="700">La squadra, a colpo d’occhio</text>
+    <text x="595" y="222" fill="#64748b" font-size="11">ESEMPIO DI PLANNING</text>
+    <g fill="#e8eef8">
+      <rect x="595" y="240" width="68" height="8" rx="4"/>
+      <rect x="595" y="268" width="55" height="8" rx="4"/>
+      <rect x="595" y="296" width="62" height="8" rx="4"/>
+    </g>
+    <rect x="682" y="235" width="145" height="18" rx="4" fill="#4a8cc7"/>
+    <rect x="703" y="263" width="76" height="18" rx="4" fill="#bc68cf"/>
+    <rect x="779" y="263" width="48" height="18" rx="4" fill="#f4b655"/>
+    <rect x="668" y="291" width="117" height="18" rx="4" fill="#34b89b"/>
+    <text x="50" y="453" fill="#c1cdeb" font-size="11">ILLUSTRAZIONE · DATI DIMOSTRATIVI · PROGETTO INDIPENDENTE</text>
+  </g>
+</svg>
