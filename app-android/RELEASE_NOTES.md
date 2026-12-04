@@ -1,5 +1,12 @@
 # Novità
 
+- Progetto · repository rinominato in `decathlon-eplanning`, con Android in `app-android/` ed export web separato; riferimento degli aggiornamenti adeguato senza cambiare identità o firma dell'app.
+- Export PDF · stessa grafica su E-Planning ed Effiplan: tabella a tutta larghezza, tutte le ore e testi completi su una sola linea, spostati per evitare sovrapposizioni e ridotti solo quando necessario.
+- Export popolazione · squadre consecutive e cambio pagina tra le righe, senza limite fisso di due pagine; squadre senza turni escluse e singole squadre su pagine dedicate.
+- Export · negozio/popolazione selezionata inizialmente; apertura del PDF con opzioni per condividerlo o salvarlo.
+- Squadra · export PDF tramite icona compatta alla fine della riga dei filtri.
+- Export · PDF A4 giornaliero dalla sezione Squadra, con scelta di squadre o negozio/popolazione, raggruppamento per squadra e collaboratore e condivisione nativa Android.
+- Export · data proposta: oggi prima delle 12, domani dalle 12 in poi, secondo l’ora italiana; esportazione distinta dai filtri della vista.
 - Squadra · filtro Collaboratori a selezione multipla, inizialmente su Tutti, con grafici e totali aggiornati su entrambi i portali.
 - Cambio turno · turni selezionabili direttamente nella pagina, solo nei giorni con turni scambiabili, e pulsante “Trova un cambio!”.
 - Caricamento · animazione al centro dell’area contenuti con tempo trascorso e gestione delle richieste superate.

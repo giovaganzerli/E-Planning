@@ -1,0 +1,307 @@
+<script>
+// Adapted from the validated v2 PDF helpers; maintained here, local rendering only.
+function createPlanningTools() {
+
+  const INK = "#192a4a", PAPER_SCALE = 300 / 72;
+  function pageLayout(orientation = "landscape") {
+    if (orientation !== "landscape" && orientation !== "portrait") throw new Error("Orientamento PDF non valido.");
+    const portrait = orientation === "portrait", W = portrait ? 595 : 842, H = portrait ? 842 : 595;
+    const timeline = portrait ? 180 : 218;
+    return { W, H, timeline, timelineWidth: W - 40 - timeline, nameWidth: timeline - 46,
+      tableWidth: W - 56, bottom: H - 47, capacity: H - 47 - 105, font: portrait ? 9 : 10 };
+  }
+  const measure = document.createElement("canvas").getContext("2d");
+  function defaultDate(now) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23"
+    }).formatToParts(now).filter(p => p.type !== "literal").map(p => [p.type, p.value]));
+    return new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day) + (+parts.hour >= 12 ? 86400000 : 0)).toISOString().slice(0, 10);
+  }
+  function dayNumber(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Data non valida.");
+    const value = Date.parse(date + "T00:00:00Z");
+    if (!Number.isFinite(value) || new Date(value).toISOString().slice(0, 10) !== date) throw new Error("Data non valida.");
+    return value;
+  }
+  function minute(value, date) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value)) throw new Error("Formato orario del portale non riconosciuto.");
+    const parsed = Date.parse(value + "Z");
+    if (!Number.isFinite(parsed)) throw new Error("Orario non valido.");
+    return (parsed - dayNumber(date)) / 60000;
+  }
+  function parsePlanning(raw, selected, date) {
+    if (!Array.isArray(raw)) throw new Error("Planning non disponibile o risposta del portale non riconosciuta.");
+    const all = selected.length === 1 && selected[0].store;
+    const wanted = new Set(selected.map(t => t.title.trim().toLocaleLowerCase("it")));
+    const seen = new Set(), matched = new Set(), groups = [];
+    for (const item of raw) {
+      if (!item || typeof item.teamName !== "string") throw new Error("Nome squadra mancante.");
+      const key = item.teamName.trim().toLocaleLowerCase("it");
+      if (!all && !wanted.has(key)) continue;
+      if (seen.has(key)) throw new Error("Squadra ambigua nella risposta: export interrotto per non duplicare i dati.");
+      seen.add(key); matched.add(key);
+      if (!Array.isArray(item.collaboratorsPlanningGlobalDto)) throw new Error("Elenco collaboratori incompleto.");
+      const people = [], ids = new Set();
+      for (const member of item.collaboratorsPlanningGlobalDto) {
+        const id = member.collaboratorUuid;
+        if (typeof id !== "string" || !id || ids.has(id) || !Array.isArray(member.periods)) throw new Error("Elenco collaboratori non valido.");
+        ids.add(id);
+        const person = { id, name: [member.collaboratorName || "", member.collaboratorFirsLastName || ""].join(" ").trim() || "Collaboratore", segments: [] };
+        for (const period of member.periods) {
+          if (period.collaboratorUuid !== id || !String(period.fromHour).startsWith(date + "T")) throw new Error("Il portale ha restituito dati per un collaboratore o un giorno diverso.");
+          const from = minute(period.fromHour, date), to = minute(period.toHour, date);
+          if (to <= from || to - from > 2880) throw new Error("Intervallo orario non valido.");
+          person.segments.push({ from, to, label: String(period.translation || "Turno"), color: /^#[0-9a-f]{6}$/i.test(period.hourTypologyColor || "") ? period.hourTypologyColor : "#243b74" });
+        }
+        person.segments.sort((a, b) => a.from - b.from);
+        people.push(person);
+      }
+      people.sort((a, b) => a.name.localeCompare(b.name, "it") || a.id.localeCompare(b.id));
+      if (people.some(person => person.segments.length)) groups.push({ name: item.teamName, people });
+    }
+    if (!all && [...wanted].some(key => !matched.has(key))) throw new Error("Una squadra selezionata non è disponibile per questa data. Nessun PDF parziale è stato creato.");
+    if (!groups.length) throw new Error("Il portale non ha restituito planning esportabili per questa data.");
+    groups.sort((a, b) => a.name.localeCompare(b.name, "it"));
+    return groups;
+  }
+  function setFont(ctx, size, bold) { ctx.font = (bold ? "bold " : "") + size + "px Arial, sans-serif"; }
+  function wrap(value, size, width, bold) {
+    setFont(measure, size, bold);
+    let remaining = String(value).replace(/[\r\n]/g, " ").trim();
+    const lines = [];
+    while (remaining) {
+      let end = remaining.length;
+      while (end > 1 && measure.measureText(remaining.slice(0, end)).width > width) end--;
+      if (end < remaining.length) {
+        const space = remaining.lastIndexOf(" ", end);
+        if (space > end / 2) end = space;
+      }
+      lines.push(remaining.slice(0, end).trim()); remaining = remaining.slice(end).trim();
+    }
+    return lines.length ? lines : [""];
+  }
+  function time(value) {
+    const days = Math.floor(value / 1440), local = Math.round(value) % 1440;
+    return String(Math.floor(local / 60)).padStart(2, "0") + ":" + String(local % 60).padStart(2, "0") + (days ? " (+" + days + ")" : "");
+  }
+  function interval(segment) { return time(segment.from) + "–" + time(segment.to) + " " + segment.label; }
+  function bandLabel(segment) {
+    const short = value => time(value).replace(/:00(?= |$)/, "").replace(/^0/, "");
+    return short(segment.from) + "-" + short(segment.to) + " / " + segment.label;
+  }
+  function contrast(color) {
+    const rgb = color.slice(1).match(/../g).map(v => parseInt(v, 16) / 255)
+      .map(v => v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4));
+    const luminance = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+    return (luminance + .05) / .05 >= 1.05 / (luminance + .05) ? "#000000" : "#ffffff";
+  }
+  function planningRange(groups) {
+    let first = 7, last = 22;
+    for (const g of groups) for (const p of g.people) for (const s of p.segments) {
+      first = Math.min(first, Math.floor(s.from / 60)); last = Math.max(last, Math.ceil(s.to / 60));
+    }
+    return { first, last };
+  }
+  // Keep the true time geometry of bars, moving only their single-line labels.
+  // Fit the whole row before positioning, so even labels near closing time fit.
+  function personLayout(person, font, first, last, layout) {
+    const width = layout.timelineWidth, padding = 2, gap = 4;
+    const items = [...person.segments].sort((a, b) => a.from - b.from || a.to - b.to).map(segment => {
+      const from = (segment.from - first * 60) * width / ((last - first) * 60);
+      const to = (segment.to - first * 60) * width / ((last - first) * 60);
+      return { segment, from, to, label: bandLabel(segment).replace(/[\r\n]/g, " ") };
+    });
+    setFont(measure, font, false);
+    const total = items.reduce((sum, item) => sum + measure.measureText(item.label).width, 0);
+    const available = width - padding * 2 - gap * Math.max(0, items.length - 1);
+    const labelFont = total > available ? font * available / total * .999 : font;
+    setFont(measure, labelFont, false);
+    let right = padding - gap;
+    for (const item of items) {
+      item.labelWidth = measure.measureText(item.label).width;
+      item.labelLeft = Math.max(item.from + padding, right + gap);
+      right = item.labelLeft + item.labelWidth;
+    }
+    if (right > width - padding) {
+      let next = width - padding + gap;
+      for (let i = items.length - 1; i >= 0; i--) {
+        items[i].labelLeft = Math.min(items[i].labelLeft, next - gap - items[i].labelWidth);
+        next = items[i].labelLeft;
+      }
+    }
+    const name = person.name.replace(/[\r\n]/g, " ");
+    setFont(measure, font, false);
+    const nameFont = Math.min(font, font * layout.nameWidth / Math.max(1, measure.measureText(name).width));
+    return { person, names: [name], nameFont, items, labelFont, height: 20 };
+  }
+  function compactLayout(groups, font, orientation = "landscape") {
+    const layout = pageLayout(orientation);
+    const { first, last } = planningRange(groups);
+    const pages = [];
+    function next() {
+      const page = { used: 0, rows: [] }; pages.push(page); return page;
+    }
+    function header(name) {
+      const lines = wrap(name, font + .5, layout.tableWidth - 8, true);
+      return { header: lines, height: lines.length * (font + 2.5) + 10 };
+    }
+    function row(person) {
+      return personLayout(person, font, first, last, layout);
+    }
+    let column = next();
+    for (const group of groups) {
+      if (!group.people.some(person => person.segments.length)) continue;
+      const people = group.people;
+      const title = header(group.name);
+      if (column.used + title.height + row(people[0]).height > layout.capacity) column = next();
+      column.rows.push(title); column.used += title.height;
+      for (const person of people) {
+        const item = row(person);
+        if (title.height + item.height > layout.capacity) throw new Error("Una riga è troppo lunga per l’export compatto.");
+        if (column.used + item.height > layout.capacity) {
+          column = next();
+          const continuation = header(group.name + " · continua");
+          if (continuation.height + item.height > layout.capacity) throw new Error("Una riga è troppo lunga per l’export compatto.");
+          column.rows.push(continuation); column.used += continuation.height;
+        }
+        column.rows.push(item); column.used += item.height;
+      }
+    }
+    return pages;
+  }
+  function pdfBytes(pages) {
+    const encoder = new TextEncoder(), chunks = [], offsets = [0]; let length = 0;
+    const write = data => { const bytes = typeof data === "string" ? encoder.encode(data) : data; chunks.push(bytes); length += bytes.length; };
+    const object = (id, body) => { offsets[id] = length; write(id + " 0 obj\n"); write(body); write("\nendobj\n"); };
+    write("%PDF-1.4\n");
+    object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    object(2, "<< /Type /Pages /Count " + pages.length + " /Kids [" + pages.map((p, i) => (3 + i * 3) + " 0 R").join(" ") + "] >>");
+    pages.forEach((page, i) => {
+      const id = 3 + i * 3, content = "q\n" + page.pageWidth + " 0 0 " + page.pageHeight + " 0 0 cm\n/Im0 Do\nQ\n";
+      object(id, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + page.pageWidth + " " + page.pageHeight + "] /Resources << /XObject << /Im0 " + (id + 2) + " 0 R >> >> /Contents " + (id + 1) + " 0 R >>");
+      object(id + 1, "<< /Length " + encoder.encode(content).length + " >>\nstream\n" + content + "endstream");
+      offsets[id + 2] = length;
+      write((id + 2) + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + page.width + " /Height " + page.height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + page.jpeg.length + " >>\nstream\n");
+      write(page.jpeg); write("\nendstream\nendobj\n");
+    });
+    const xref = length, count = 3 + pages.length * 3;
+    write("xref\n0 " + count + "\n0000000000 65535 f \n");
+    for (let i = 1; i < count; i++) write(String(offsets[i]).padStart(10, "0") + " 00000 n \n");
+    write("trailer\n<< /Size " + count + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+    return new Blob(chunks, { type: "application/pdf" });
+  }
+  function createPdf(groups, date, selection, compact, orientation = "landscape") {
+    const layout = pageLayout(orientation), { W, H, timeline, timelineWidth, tableWidth, nameWidth, bottom } = layout;
+    groups = groups.filter(group => group.people.some(person => person.segments.length));
+    if (!groups.length) throw new Error("Nessuna persona pianificata per questa data.");
+    const { first, last } = planningRange(groups);
+    let ctx, canvas, number = 0;
+    const pages = [];
+    const dateLabel = new Intl.DateTimeFormat("it-IT", { dateStyle: "full", timeZone: "UTC" }).format(new Date(dayNumber(date)));
+    function text(value, x, y, size, bold, color, width) {
+      setFont(ctx, size, bold); ctx.fillStyle = color || INK;
+      let label = String(value).replace(/[\r\n]/g, " ");
+      if (width && ctx.measureText(label).width > width) {
+        while (label.length && ctx.measureText(label + "…").width > width) label = label.slice(0, -1);
+        label += "…";
+      }
+      ctx.fillText(label, x, y);
+    }
+    function rect(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }
+    function bands(row, top) {
+      const y = top + 2, baseline = y + (16 + row.labelFont) / 2 - 1;
+      for (const item of row.items) rect(timeline + item.from, y, item.to - item.from, 16, item.segment.color);
+      // Outside the bars the background is light, so text is black. Repaint
+      // clipped portions with the appropriate contrast over each visible bar.
+      for (const item of row.items) text(item.label, timeline + item.labelLeft, baseline, row.labelFont, false, "#000000");
+      for (const bar of row.items) {
+        ctx.save(); ctx.beginPath(); ctx.rect(timeline + bar.from, y, bar.to - bar.from, 16); ctx.clip();
+        for (const item of row.items) {
+          if (item.labelLeft < bar.to && item.labelLeft + item.labelWidth > bar.from)
+            text(item.label, timeline + item.labelLeft, baseline, row.labelFont, false, contrast(bar.segment.color));
+        }
+        ctx.restore();
+      }
+    }
+    function hours(timeline, width, baseline, size) {
+      const cell = width / (last - first);
+      for (let hour = first; hour <= last; hour++) {
+        const label = String(hour % 24).padStart(2, "0") + (hour >= 24 ? "+" + Math.floor(hour / 24) : "");
+        setFont(ctx, size, false);
+        const fitted = Math.min(size, size * (cell - 1) / Math.max(1, ctx.measureText(label).width));
+        setFont(ctx, fitted, false);
+        text(label, timeline + (hour - first) * cell - ctx.measureText(label).width / 2, baseline, fitted, false, "#555", cell - 1);
+      }
+    }
+    function line(x1, y1, x2, y2, color) { ctx.strokeStyle = color || "#e2e8f0"; ctx.lineWidth = .4; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+    function finish() {
+      if (!canvas) return;
+      const footer = wrap("Documento generato dalla sessione del portale · dati personali: condividere solo con destinatari autorizzati", 8, W - 137, false);
+      footer.forEach((label, i) => text(label, 28, H - 26 - (footer.length - 1 - i) * 10, 8, false, "#555", W - 137));
+      text("Pagina " + number, W - 95, H - 26, 8, false, "#555", 70);
+      const encoded = atob(canvas.toDataURL("image/jpeg", .95).split(",")[1]);
+      const jpeg = new Uint8Array(encoded.length); for (let i = 0; i < jpeg.length; i++) jpeg[i] = encoded.charCodeAt(i);
+      pages.push({ width: canvas.width, height: canvas.height, pageWidth: W, pageHeight: H, jpeg });
+      canvas.width = canvas.height = 1; canvas = null;
+    }
+    function start(isCompact) {
+      finish(); number++;
+      canvas = document.createElement("canvas"); canvas.width = Math.round(W * PAPER_SCALE); canvas.height = Math.round(H * PAPER_SCALE);
+      ctx = canvas.getContext("2d"); ctx.scale(canvas.width / W, canvas.height / H); rect(0, 0, W, H, "#fff");
+      text("E-PLANNING · PLANNING GIORNALIERO", 28, isCompact ? 29 : 31, isCompact ? 15 : 16, true, INK, tableWidth);
+      text(dateLabel + " · E-Planning", 28, isCompact ? 48 : 52, isCompact ? 11 : 12, false, INK, tableWidth);
+      text(selection, 28, isCompact ? 64 : 69, 9, false, "#555", tableWidth);
+      if (isCompact) text("Tutto il negozio · tabella a tutta pagina", 28, 80, 8, false, "#555", tableWidth);
+    }
+    if (compact) {
+      const font = layout.font, pageRows = compactLayout(groups, font, orientation);
+      pageRows.forEach(page => {
+        start(true);
+        const left = 28;
+        let top = 105, rowNumber = 0;
+        text("COLLABORATORE", left + 4, 99, 9, true, "#555", nameWidth);
+        hours(timeline, timelineWidth, 99, 8);
+        for (const row of page.rows) {
+          if (row.header) {
+            rect(left, top, tableWidth, row.height, "#e8f0fa");
+            row.header.forEach((label, n) => text(label, left + 4, top + font + 4 + n * (font + 2.5), font + .5, true, INK, tableWidth - 8));
+          } else {
+            if (rowNumber++ % 2 === 0) rect(left, top, tableWidth, row.height, "#f7f8fa");
+            row.names.forEach(label => text(label, left + 4, top + (20 + row.nameFont) / 2 - 1, row.nameFont, false, INK));
+            bands(row, top);
+            line(left, top + row.height, left + tableWidth, top + row.height);
+          }
+          top += row.height;
+        }
+      });
+    } else {
+      for (const group of groups) {
+        let top, rowNumber = 0;
+        function section(continued) {
+          start(false); rect(28, 82, tableWidth, 28, "#e8f0fa");
+          text(group.name + (continued ? " · continua" : ""), 36, 101, 12, true, INK, tableWidth - 16);
+          text("COLLABORATORE", 34, 128, 9, true, "#555", nameWidth);
+          hours(timeline, timelineWidth, 128, 8);
+          top = 140;
+        }
+        section(false);
+        if (!group.people.length) text("Nessun collaboratore restituito dal portale per questa squadra.", 34, top + 18, 11, false, "#555", 760);
+        for (const person of group.people) {
+            const row = personLayout(person, layout.font, first, last, layout);
+            if (top + row.height > bottom) section(true);
+            if (rowNumber % 2 === 0) rect(28, top, tableWidth, row.height, "#f7f8fa");
+            row.names.forEach(label => text(label, 34, top + (20 + row.nameFont) / 2 - 1, row.nameFont, false, INK));
+            bands(row, top);
+            line(28, top + row.height, W - 28, top + row.height); top += row.height;
+          rowNumber++;
+        }
+      }
+    }
+    finish();
+    return { blob: pdfBytes(pages), pages: pages.length };
+  }
+
+
+  return {defaultDate, dayNumber, parsePlanning, compactLayout, createPdf};
+}
+</script>

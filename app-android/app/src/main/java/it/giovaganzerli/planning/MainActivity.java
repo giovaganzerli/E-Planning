@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
     private volatile int requestGeneration;
     private boolean destroyed;
     private AppUpdater updater;
+    private PlanningExportController planningExport;
     private WorkdayController workday;
     private Tab currentTab = Tab.WEEK;
     private LocalDate currentMonth = LocalDate.now().withDayOfMonth(1);
@@ -176,6 +177,21 @@ public class MainActivity extends Activity {
         workday = new WorkdayController(this);
         findViewById(R.id.populationSelector).setOnClickListener(v -> chooseEffiplanPopulation());
         findViewById(R.id.teamPeopleSelector).setOnClickListener(v -> chooseTeamPeople());
+        planningExport = new PlanningExportController(this, new PlanningExportController.Host() {
+            public String identity() { return planningPortal.name() + ":" + accountScope + ":" + authGeneration + ":" + requestGeneration; }
+            public boolean available() { return authenticated && !configuringAccount && currentTab == Tab.TEAM; }
+            public PlanningExportSource source() {
+                final String bearer = token;
+                return new PlanningExportSource(endpoint -> readEplanning(endpoint, bearer), BuildConfig.API_BASE_URL,
+                    profilePersonnelDivision, planningPortal == PlanningPortal.EFFIPLAN ? effiplan : null);
+            }
+            public String portalName() { return planningPortal.label; }
+            public String selectedTeam() { return "OWN".equals(effiplanPopulation) ? ownTeamKey() : effiplanPopulation; }
+            public void execute(Runnable task) { runLoadingTask(task); }
+            public void expired() { clearSession(); }
+        });
+        planningExport.restore(state);
+        findViewById(R.id.teamExport).setOnClickListener(v -> planningExport.open());
         weekButton = findViewById(R.id.openWeek); monthButton = findViewById(R.id.openMonth); teamButton = findViewById(R.id.openTeam); searchButton = findViewById(R.id.openSearch);
         findViewById(R.id.homeIcon).setOnClickListener(v -> openHome());
         findViewById(R.id.title).setOnClickListener(v -> openHome());
@@ -2212,7 +2228,15 @@ public class MainActivity extends Activity {
         return luminance > .179 ? Color.BLACK : Color.WHITE;
     }
     private int lighten(int color, float amount) { int r = (int) (Color.red(color) + (255 - Color.red(color)) * amount), g = (int) (Color.green(color) + (255 - Color.green(color)) * amount), b = (int) (Color.blue(color) + (255 - Color.blue(color)) * amount); return Color.rgb(r, g, b); }
-    @Override protected void onDestroy() { destroyed = true; loadingHandler.removeCallbacksAndMessages(null); cancelEffiplanReads(); cancelGlobalPlanning(); if (setupController != null) setupController.destroy(); if (activeCalendarDialog != null) activeCalendarDialog.dismiss(); pendingCalendarSelection = null; if (updater != null) updater.destroy(); if (workday != null) workday.destroy(); authGeneration++; authHandler.removeCallbacksAndMessages(null); requestGeneration++; executor.shutdownNow(); portal.destroy(); super.onDestroy(); }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (planningExport != null) planningExport.save(state);
+        super.onSaveInstanceState(state);
+    }
+    @Override protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (planningExport != null) planningExport.result(requestCode, resultCode, data);
+    }
+    @Override protected void onDestroy() { destroyed = true; if (planningExport != null) planningExport.destroy(); loadingHandler.removeCallbacksAndMessages(null); cancelEffiplanReads(); cancelGlobalPlanning(); if (setupController != null) setupController.destroy(); if (activeCalendarDialog != null) activeCalendarDialog.dismiss(); pendingCalendarSelection = null; if (updater != null) updater.destroy(); if (workday != null) workday.destroy(); authGeneration++; authHandler.removeCallbacksAndMessages(null); requestGeneration++; executor.shutdownNow(); portal.destroy(); super.onDestroy(); }
 
     private static class Shift {
         LocalDateTime from, to; LocalDate date; String translation, abbreviation, collaborator, collaboratorId, typeId; int color; Integer fontColor; boolean absence, allDay, nonWorking;

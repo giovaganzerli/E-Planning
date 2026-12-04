@@ -1,0 +1,43 @@
+<section class="card">
+  <h2>Configurazione della chiave privata</h2>
+  <p>Operazione per chi gestisce il progetto. La chiave viene generata con WebCrypto in questo browser: non viene inviata automaticamente al server.</p>
+  <ol>
+    <li>Premi <strong>Genera chiave RSA</strong>.</li>
+    <li>Nell’editor Apps Script apri <strong>Impostazioni progetto → Proprietà script → Aggiungi proprietà script</strong>.</li>
+    <li>Nome: <code>EPLANNING_PRIVATE_KEY</code>. Valore: incolla tutto il blocco generato, comprese le righe BEGIN e END.</li>
+    <li>Salva la proprietà e riapri questa homepage. Non serve una nuova versione per cambiare soltanto una proprietà.</li>
+  </ol>
+  <button id="generate" type="button">Genera chiave RSA</button>
+  <p id="key-status" role="status"></p>
+  <div id="key-result" hidden>
+    <label for="private-key"><strong>Chiave privata — non condividere</strong></label>
+    <textarea id="private-key" readonly spellcheck="false" autocomplete="off"></textarea>
+    <button id="copy-key" type="button">Copia chiave privata</button>
+    <button id="clear-key" type="button">Cancella da questa pagina</button>
+  </div>
+  <p>Chi può modificare lo script può leggere la proprietà privata. Limitane l’accesso. Cambiando chiave dovrai anche sostituire i preferiti già installati. Non salvare mai il token E‑Planning nelle proprietà.</p>
+</section>
+<script>
+(() => {
+  const button = document.getElementById("generate"), result = document.getElementById("key-result");
+  const field = document.getElementById("private-key"), status = document.getElementById("key-status");
+  button.onclick = async () => {
+    button.disabled = true; status.textContent = "Generazione della chiave RSA 3072 bit…";
+    field.value = ""; result.hidden = true;
+    try {
+      const pair = await crypto.subtle.generateKey({ name: "RSA-OAEP", modulusLength: 3072, publicExponent: new Uint8Array([1,0,1]), hash: "SHA-256" }, true, ["encrypt","decrypt"]);
+      const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+      let raw = ""; der.forEach(byte => { raw += String.fromCharCode(byte); });
+      field.value = "-----BEGIN PRIVATE KEY-----\n" + btoa(raw).match(/.{1,64}/g).join("\n") + "\n-----END PRIVATE KEY-----";
+      result.hidden = false; status.textContent = "Copia la chiave nella proprietà EPLANNING_PRIVATE_KEY, poi cancellala da questa pagina.";
+    } catch (ignored) { status.textContent = "Generazione non riuscita. Usa Chrome aggiornato su HTTPS."; }
+    button.disabled = false;
+  };
+  document.getElementById("copy-key").onclick = async () => {
+    field.focus(); field.select();
+    try { await navigator.clipboard.writeText(field.value); status.textContent = "Chiave copiata. Incollala soltanto nelle proprietà del tuo script."; }
+    catch (ignored) { status.textContent = "Chiave selezionata: premi Ctrl+C oppure ⌘C."; }
+  };
+  document.getElementById("clear-key").onclick = () => { field.value = ""; result.hidden = true; status.textContent = "Chiave rimossa dalla pagina. Cancella anche gli appunti dopo aver salvato la proprietà."; };
+})();
+</script>

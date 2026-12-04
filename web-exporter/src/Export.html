@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>E-Planning PDF Exporter</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#192a4a;font:14px/1.35 system-ui,sans-serif}
+    main{max-width:760px;margin:16px auto;padding:18px 20px;background:white;border:1px solid #dfe6f0;border-radius:16px}
+    h1{margin:0 0 8px;font-size:24px;line-height:1.2}p{color:#607087;margin:8px 0}label{cursor:pointer}
+    .settings{display:grid;grid-template-columns:minmax(160px,1fr) minmax(240px,1.4fr);gap:16px;align-items:start;margin:8px 0 10px}
+    .date-field>label,legend{font-size:13px;font-weight:700}input[type=date]{display:block;width:100%;height:36px;padding:6px 9px;margin-top:4px;font:inherit;border:1px solid #cbd5e1;border-radius:7px;background:white;color:inherit}
+    fieldset{margin:0;padding:0;border:0;min-width:0}legend{padding:0}.orientations{display:flex;gap:16px;margin-top:4px}.orientations label{display:flex;align-items:center;gap:6px;min-height:36px}
+    #site{font-size:13px;font-weight:650;margin:6px 0}
+    #teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #dfe6f0;border-radius:8px;padding:4px;max-height:clamp(96px,26vh,190px);overflow:auto}
+    #teams label{display:flex;align-items:center;gap:7px;min-height:30px;padding:3px 6px;font-size:13px;overflow-wrap:anywhere}#teams label:first-child{grid-column:1/-1}
+    input[type=checkbox]{width:16px;height:16px;margin:0;flex-shrink:0;accent-color:#243b74}
+    .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+    button{border:0;border-radius:8px;padding:10px 15px;background:#243b74;color:white;font:inherit;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+    #close{background:#edf2fa;color:#243b74}#status{min-height:19px;color:#243b74;font-size:13px;margin:8px 0}
+    progress{display:block;width:100%;height:4px;accent-color:#243b74}progress[hidden]{display:none}
+    .privacy{font-size:11px;color:#607087;margin-top:10px}.privacy summary{cursor:pointer}.privacy p{margin:6px 0}.error{color:#a11!important}
+    @media(max-width:650px){main{margin:8px;padding:14px}h1{font-size:21px}.settings{grid-template-columns:1fr;gap:8px}.orientations label{min-height:30px}}
+  </style>
+</head>
+<body>
+<main>
+  <h1>E-Planning PDF Exporter</h1>
+  <progress id="progress"></progress>
+  <div class="settings">
+    <div class="date-field"><label for="date">Data del planning</label><input id="date" type="date" disabled></div>
+    <fieldset><legend>Orientamento PDF</legend><div class="orientations">
+      <label><input id="landscape" name="orientation" type="checkbox" value="landscape" checked disabled>Orizzontale</label>
+      <label><input id="portrait" name="orientation" type="checkbox" value="portrait" disabled>Verticale</label>
+    </div></fieldset>
+  </div>
+  <p id="site"></p><div id="teams" aria-label="Squadre"></div>
+  <p id="status" role="status" aria-live="polite">Caricamento squadre…</p>
+  <div class="actions">
+    <button id="export" disabled>ESPORTA PDF</button>
+    <button id="close" type="button">Termina sessione</button>
+  </div>
+  <details class="privacy"><summary>Privacy e sessione</summary>
+    <p>Google Apps Script riceve il token cifrato, lo decifra per leggere le API e conserva temporaneamente soltanto una copia cifrata. La sessione dura al massimo 15 minuti e può terminare prima. Il PDF è generato in questa scheda. Condividilo solo con destinatari autorizzati.</p>
+    <p>Non ricaricare né condividere il collegamento: è monouso. Per ricominciare, usa il preferito su E‑Planning.</p>
+  </details>
+</main>
+<?!= exportInclude_("Pdf") ?>
+<script>
+(() => {
+  const session = <?!= sessionJson ?>;
+  // Best effort: remove ciphertext from the current address after the one-use handoff.
+  // Initial request logs/history outside our control may still retain the original URL.
+  try { google.script.history.replace({}, {}, ""); } catch (ignored) {}
+  const tools = createPlanningTools();
+  const date = document.getElementById("date"), list = document.getElementById("teams");
+  const status = document.getElementById("status"), progress = document.getElementById("progress");
+  const button = document.getElementById("export"), close = document.getElementById("close");
+  const orientations = [...document.querySelectorAll('input[name="orientation"]')];
+  date.value = tools.defaultDate(new Date());
+  let handle = session.handle, busy = true, ended = false, choices = [], boxes = [], objectUrl = null;
+  function rpc(name, ...args) {
+    return new Promise((resolve, reject) => {
+      const runner = google.script.run.withSuccessHandler(result => {
+        if (name === "closeExportSession") { resolve(result); return; }
+        if (result && result.ok) resolve(result.value);
+        else reject(new Error(result && typeof result.error === "string" ? result.error : "Risposta del server non riconosciuta."));
+      }).withFailureHandler(() => reject(new Error("Operazione non completata. La sessione potrebbe essere scaduta oppure le API non sono accessibili dal server Google. Riapri il preferito per riprovare.")));
+      runner[name](...args);
+    });
+  }
+  // API functions return controlled errors through google.script.run, never raw responses in errors.
+  function setBusy(value, message, error) {
+    busy = value; date.disabled = value || ended; progress.hidden = !value;
+    orientations.forEach(box => { box.disabled = value || ended; });
+    boxes.forEach(box => { box.disabled = value || ended; });
+    button.disabled = value || ended || !boxes.some(box => box.checked);
+    if (message) status.textContent = message;
+    status.classList.toggle("error", !!error);
+  }
+  function clearPdf() {
+    if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null;
+  }
+  async function end() {
+    if (ended) return;
+    ended = true; const previous = handle; handle = ""; clearPdf(); list.replaceChildren(); boxes = [];
+    setBusy(false, "Sessione terminata. Per esportare ancora, usa il preferito su E-Planning.");
+    close.disabled = true;
+    try { await rpc("closeExportSession", previous); } catch (ignored) {}
+  }
+  close.onclick = end;
+  setTimeout(end, session.lifetimeSeconds * 1000);
+  date.onchange = () => { clearPdf(); if (!busy) status.textContent = "Data modificata. Premi ESPORTA PDF."; };
+  orientations.forEach(box => {
+    box.onchange = () => {
+      // Checkboxes requested by the UI, with exactly one orientation selected.
+      orientations.forEach(other => { other.checked = other === box; });
+      clearPdf(); if (!busy) status.textContent = "Orientamento modificato. Premi ESPORTA PDF.";
+    };
+  });
+  async function initialise() {
+    const data = await rpc("exportBootstrap", handle);
+    if (ended) return;
+    let teams = data.teams;
+    for (let n = 0; n < 5 && !Array.isArray(teams); n++) teams = teams && (teams.teams || teams.data || teams.content || teams.items);
+    if (!Array.isArray(teams)) throw new Error("Elenco squadre non riconosciuto.");
+    choices = [{ key: "STORE", title: "Tutto il negozio · " + data.division, store: true }];
+    const ids = new Set(), names = new Set();
+    teams.forEach(team => {
+      const name = team && (team.name || team.translation || team.description);
+      if (!team || typeof team.uuid !== "string" || !team.uuid || typeof name !== "string" || !name.trim()) throw new Error("Dati squadra incompleti.");
+      if (ids.has(team.uuid)) return;
+      const normal = name.trim().toLocaleLowerCase("it");
+      if (names.has(normal)) throw new Error("Squadre omonime: impossibile distinguerle nel planning globale.");
+      ids.add(team.uuid); names.add(normal); choices.push({ key: team.uuid, title: name.trim(), store: false });
+    });
+    choices = [choices[0], ...choices.slice(1).sort((a,b) => a.title.localeCompare(b.title,"it"))];
+    document.getElementById("site").textContent = "Negozio " + data.division + " · Squadre";
+    choices.forEach((choice, index) => {
+      const row = document.createElement("label"), box = document.createElement("input"), name = document.createElement("span");
+      box.type = "checkbox"; name.textContent = choice.title; boxes.push(box); row.append(box, name); list.append(row);
+      box.onchange = () => {
+        if (box.checked) boxes.forEach((other, n) => { if (n !== index && (choice.store || choices[n].store)) other.checked = false; });
+        clearPdf(); setBusy(false);
+      };
+    });
+    boxes[0].checked = true;
+    setBusy(false, "Pronto. Il PDF include tutti i collaboratori delle squadre selezionate.");
+  }
+  button.onclick = async () => {
+    if (busy || ended) return;
+    let preview = null;
+    try {
+      tools.dayNumber(date.value);
+      const selected = choices.filter((_, i) => boxes[i].checked), chosenDate = date.value, chosenOrientation = orientations.find(box => box.checked).value;
+      if (!selected.length) return;
+      // Reserve a tab during the user gesture, before asynchronous API calls.
+      preview = window.open("about:blank", "_blank");
+      if (!preview) { setBusy(false, "Popup bloccato: consenti i popup per questa pagina e premi nuovamente ESPORTA PDF.", true); return; }
+      if (preview) { preview.opener = null; preview.document.title = "Generazione PDF…"; preview.document.body.textContent = "Generazione del planning in corso…"; }
+      clearPdf(); setBusy(true, "Lettura del planning dal server Google…");
+      const raw = await rpc("exportPlanning", handle, chosenDate);
+      if (ended) { if (preview) preview.close(); return; }
+      const groups = tools.parsePlanning(raw, selected, chosenDate);
+      status.textContent = "Generazione PDF…";
+      await new Promise(resolve => setTimeout(resolve, 30));
+      if (ended) { if (preview) preview.close(); return; }
+      const result = tools.createPdf(groups, chosenDate, selected.map(c => c.title).join(", "), selected.length === 1 && selected[0].store, chosenOrientation);
+      objectUrl = URL.createObjectURL(result.blob);
+      const people = groups.reduce((sum, group) => sum + group.people.length, 0);
+      setBusy(false, "PDF pronto · " + result.pages + (result.pages === 1 ? " pagina" : " pagine") + " · " + people + " collaboratori.");
+      if (preview && !preview.closed) preview.location.replace(objectUrl);
+      else setBusy(false, "La scheda PDF è stata chiusa. Premi nuovamente ESPORTA PDF per riaprirla.", true);
+    } catch (error) { if (preview && !preview.closed) preview.close(); if (!ended) setBusy(false, error.message, true); }
+  };
+  initialise().catch(error => {
+    if (!ended) { setBusy(false, error.message, true); button.disabled = true; }
+  });
+})();
+</script>
+</body>
+</html>

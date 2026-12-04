@@ -141,6 +141,12 @@ final class EffiplanApi {
         return EffiplanData.populations(sections, favorites, context.getJSONArray("content"));
     }
     JSONObject team(LocalDate start, LocalDate end, boolean includeAbsences, String populationKey) throws Exception {
+        return team(start, end, includeAbsences, populationKey, false);
+    }
+    JSONObject exportTeam(LocalDate day, String populationKey) throws Exception {
+        return team(day, day, false, populationKey, true);
+    }
+    private JSONObject team(LocalDate start, LocalDate end, boolean includeAbsences, String populationKey, boolean export) throws Exception {
         JSONObject group = verifiedMembership != null && verifiedMembership.key.equals(populationKey)
             ? ownGroup(verifiedMembership) : EffiplanData.population(populations(), populationKey);
         JSONObject display = postDisplay("UPC");
@@ -164,7 +170,13 @@ final class EffiplanApi {
                 if (!seen.add(id)) throw new Exception("Paginazione squadra incoerente");
                 allPersons.put(new JSONObject().put("uuid", id).put("name", person.getString("name")));
             }
-            JSONArray shifts = EffiplanData.shifts(page, start, end, null, display);
+            JSONArray shifts = export ? new JSONArray() : EffiplanData.shifts(page, start, end, null, display);
+            if (export) for (int i = 0; i < people.length(); i++) {
+                JSONObject person = people.getJSONObject(i);
+                JSONObject single = new JSONObject().put("persons", new JSONArray().put(person)).put("datas", page.optJSONObject("datas"));
+                JSONArray items = EffiplanData.personalPlanning(single, start, end, person.getString("resource"), display);
+                for (int j = 0; j < items.length(); j++) shifts.put(items.get(j));
+            }
             for (int i = 0; i < shifts.length(); i++) allShifts.put(shifts.get(i));
             if (includeAbsences) {
                 JSONArray blocks = EffiplanData.absences(page, start, end);

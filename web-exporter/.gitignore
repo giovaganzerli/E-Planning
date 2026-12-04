@@ -1,0 +1,8 @@
+# Generated local previews, synthetic fixtures and distribution archives.
+/tests/generated/
+/dist/
+
+# Local deployment configuration and private keys must never be published.
+.clasp.json
+*.pem
+*.key

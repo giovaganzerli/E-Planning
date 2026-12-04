@@ -16,6 +16,9 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app-android
     permissions:
       contents: write
     env:
@@ -49,7 +52,7 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as env:
               env.write(f"APP_VERSION_CODE={code}\nAPP_VERSION_NAME=0.5.{code - 2000}\n")
           PY
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/eplanning-signing.keystore" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/decathlon-eplanning-signing.keystore" >> "$GITHUB_ENV"
           previous=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
           if [ -n "$previous" ] && git rev-parse "$previous" >/dev/null 2>&1; then
             printf '\n## Modifiche su main\n\n' >> RELEASE_NOTES.md
@@ -103,6 +106,7 @@ jobs:
           ./gradlew --no-daemon :app:lintDebug
           ./gradlew --no-daemon :app:testEffiplanData
           ./gradlew --no-daemon :app:testSetupData
+          ./gradlew --no-daemon :app:testPlanningExportData
           ./gradlew --no-daemon :app:publishDebugApk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify app/build/outputs/apk/debug/*.apk
           python3 scripts/prepare_release.py
