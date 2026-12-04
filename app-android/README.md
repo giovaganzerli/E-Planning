@@ -105,10 +105,3 @@ e richiedono le verifiche e le approvazioni previste.
 | Capire configurazione, regole e funzionamento | [Guida tecnica e funzionale](docs/GUIDA_TECNICA.md) |
 | Compilare il progetto o eseguire i test | [Sviluppo locale](docs/GUIDA_TECNICA.md#sviluppo-locale) |
 | Esportare dal browser senza installare l’app | [E-Planning PDF Exporter](https://github.com/giovaganzerli/decathlon-eplanning/tree/main/web-exporter) |
-
----
-
-### 💬 Supporto e idee
-
-Per supporto tecnico, consigli o informazioni:
-**[giovanni.ganzerli@decathlon.com](mailto:giovanni.ganzerli@decathlon.com)**.

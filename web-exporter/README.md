@@ -128,9 +128,4 @@ La generazione di `dist/` **non pubblica il sito**: il deployment si aggiorna se
 
 ---
 
-### 💬 Supporto e idee
-
-Per supporto tecnico, consigli o informazioni:
-**[giovanni.ganzerli@decathlon.com](mailto:giovanni.ganzerli@decathlon.com)**.
-
 <sub>Progetto indipendente, non un’applicazione ufficiale Decathlon.</sub>

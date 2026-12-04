@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" role="img" aria-labelledby="title description">
+  <title id="title">E-Planning: app Android e PDF Exporter web</title>
+  <desc id="description">Due strumenti complementari illustrati da uno smartphone e una finestra del browser con planning colorati. Nessun dato personale reale.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#121d44"/><stop offset=".55" stop-color="#263e80"/><stop offset="1" stop-color="#24627c"/>
+    </linearGradient>
+    <linearGradient id="accent" x2="1" y2="1">
+      <stop stop-color="#75efcf"/><stop offset="1" stop-color="#aac8ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="480" rx="28" fill="url(#background)"/>
+  <circle cx="1160" cy="50" r="220" fill="white" opacity=".04"/>
+  <circle cx="710" cy="485" r="190" fill="#75efcf" opacity=".06"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <rect x="48" y="46" width="239" height="30" rx="15" fill="white" opacity=".12"/>
+    <text x="64" y="66" fill="#dce8ff" font-size="12" font-weight="700" letter-spacing="1.5">E-PLANNING · APP + WEB</text>
+    <text x="48" y="146" fill="white" font-size="54" font-weight="700" letter-spacing="-1">Due modi.</text>
+    <text x="48" y="208" fill="url(#accent)" font-size="54" font-weight="700" letter-spacing="-1">Un solo planning.</text>
+    <text x="50" y="252" fill="#d9e3ff" font-size="18">Sul telefono, nel browser, su carta.</text>
+    <text x="50" y="280" fill="#d9e3ff" font-size="18">Scegli lo strumento giusto per te.</text>
+    <rect x="48" y="316" width="164" height="40" rx="20" fill="#75efcf"/>
+    <text x="70" y="342" fill="#10383f" font-size="15" font-weight="700">APP ANDROID</text>
+    <rect x="224" y="316" width="181" height="40" rx="20" fill="#c6bcff"/>
+    <text x="246" y="342" fill="#24204e" font-size="15" font-weight="700">WEB EXPORTER</text>
+    <text x="50" y="401" fill="#c4d7ed" font-size="14">Turni · Squadre · Export PDF</text>
+    <rect x="641" y="62" width="214" height="352" rx="31" fill="#0c1631"/>
+    <rect x="652" y="73" width="192" height="330" rx="23" fill="#f3f6fc"/>
+    <rect x="704" y="81" width="88" height="15" rx="7" fill="#0c1631"/>
+    <text x="668" y="130" fill="#243b74" font-size="17" font-weight="700">E-PLANNING</text>
+    <text x="668" y="153" fill="#64748b" font-size="11">La tua settimana · esempio</text>
+    <rect x="666" y="173" width="164" height="31" rx="8" fill="#e1e9fa"/>
+    <text x="682" y="193" fill="#243b74" font-size="10" font-weight="700">SETTIMANA</text>
+    <text x="770" y="193" fill="#64748b" font-size="10">MESE</text>
+    <rect x="666" y="222" width="164" height="66" rx="11" fill="white"/>
+    <rect x="666" y="222" width="4" height="66" rx="2" fill="#34b89b"/>
+    <text x="679" y="244" fill="#64748b" font-size="10">TURNO DIMOSTRATIVO</text>
+    <text x="679" y="269" fill="#192a4a" font-size="19" font-weight="700">09:00 — 13:00</text>
+    <rect x="666" y="305" width="164" height="36" rx="9" fill="#243b74"/>
+    <text x="684" y="328" fill="white" font-size="11" font-weight="700">Planning di squadra</text>
+    <g fill="#cbd5e1">
+      <rect x="680" y="370" width="25" height="4" rx="2"/>
+      <rect x="717" y="370" width="25" height="4" rx="2"/>
+      <rect x="754" y="370" width="25" height="4" rx="2"/>
+      <rect x="791" y="370" width="25" height="4" rx="2"/>
+    </g>
+    <rect x="878" y="138" width="280" height="245" rx="17" fill="#09233c" opacity=".3"/>
+    <rect x="870" y="130" width="280" height="245" rx="17" fill="#f4f7fc"/>
+    <path d="M887 130h246a17 17 0 0 1 17 17v21H870v-21a17 17 0 0 1 17-17Z" fill="#dfe8f5"/>
+    <circle cx="887" cy="149" r="4" fill="#ed8190"/>
+    <circle cx="901" cy="149" r="4" fill="#e8bd65"/>
+    <circle cx="915" cy="149" r="4" fill="#61c5b0"/>
+    <rect x="937" y="141" width="195" height="16" rx="6" fill="white"/>
+    <text x="886" y="200" fill="#192a4a" font-size="14" font-weight="700">E-Planning PDF Exporter</text>
+    <rect x="886" y="218" width="248" height="104" rx="9" fill="white" stroke="#d3ddeb"/>
+    <rect x="898" y="229" width="224" height="15" rx="3" fill="#e8f0fa"/>
+    <g fill="#d8e1ee">
+      <rect x="898" y="257" width="46" height="6" rx="3"/>
+      <rect x="898" y="279" width="36" height="6" rx="3"/>
+      <rect x="898" y="301" width="43" height="6" rx="3"/>
+    </g>
+    <rect x="961" y="253" width="150" height="14" rx="3" fill="#4a8cc7"/>
+    <rect x="979" y="275" width="72" height="14" rx="3" fill="#bc68cf"/>
+    <rect x="1051" y="275" width="60" height="14" rx="3" fill="#f4b655"/>
+    <rect x="951" y="297" width="119" height="14" rx="3" fill="#34b89b"/>
+    <rect x="886" y="335" width="164" height="26" rx="8" fill="#75efcf"/>
+    <text x="903" y="353" fill="#10383f" font-size="12" font-weight="700">PLANNING to PDF</text>
+    <text x="50" y="453" fill="#c1d5e8" font-size="11">ILLUSTRAZIONE · DATI DIMOSTRATIVI · PROGETTO INDIPENDENTE</text>
+  </g>
+</svg>
